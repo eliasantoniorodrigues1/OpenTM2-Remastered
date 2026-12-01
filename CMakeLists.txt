@@ -22,6 +22,8 @@ find_package(Python3 REQUIRED COMPONENTS Interpreter)
 # name order). Each configure resets the submodule's tracked files to the
 # pinned commit and applies them, so change PSY-Z only through patches.
 find_package(Git REQUIRED)
+# --ignore-whitespace: the patches keep the CRLF line endings of a Windows checkout; on a Linux (LF) checkout
+# their context lines would not match otherwise.
 # CONFIGURE_DEPENDS and the per-file dependency: a new or changed patch
 # (after a pull) reconfigures, so it is applied without a manual cmake run.
 file(GLOB PSYZ_PATCHES CONFIGURE_DEPENDS "${CMAKE_SOURCE_DIR}/third_party/patches/psyz-*.patch")
@@ -38,7 +40,7 @@ if(failed)
     message(FATAL_ERROR "cannot reset third_party/psyz's shaders")
 endif()
 foreach(patch ${PSYZ_PATCHES})
-    execute_process(COMMAND "${GIT_EXECUTABLE}" apply "${patch}" WORKING_DIRECTORY "${PSYZ_DIR}" RESULT_VARIABLE failed)
+    execute_process(COMMAND "${GIT_EXECUTABLE}" apply --ignore-whitespace "${patch}" WORKING_DIRECTORY "${PSYZ_DIR}" RESULT_VARIABLE failed)
     if(failed)
         message(FATAL_ERROR "cannot apply ${patch} to third_party/psyz")
     endif()
@@ -55,7 +57,7 @@ if(failed)
     message(FATAL_ERROR "cannot reset third_party/psyz/external/SDL")
 endif()
 foreach(patch ${SDL_PATCHES})
-    execute_process(COMMAND "${GIT_EXECUTABLE}" apply "${patch}" WORKING_DIRECTORY "${SDL_SRC_DIR}" RESULT_VARIABLE failed)
+    execute_process(COMMAND "${GIT_EXECUTABLE}" apply --ignore-whitespace "${patch}" WORKING_DIRECTORY "${SDL_SRC_DIR}" RESULT_VARIABLE failed)
     if(failed)
         message(FATAL_ERROR "cannot apply ${patch} to third_party/psyz/external/SDL")
     endif()
