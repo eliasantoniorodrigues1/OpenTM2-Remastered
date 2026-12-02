@@ -77,6 +77,8 @@ def main():
     ap.add_argument("--quality", type=int, default=92)
     ap.add_argument("--wheels", default="", help="rear axle y, front axle y, radius (model units): found from the mesh if left out; "
                     "'none': no turning wheels (Mr. Grimm's bike, Axel, Minion)")
+    ap.add_argument("--axles", type=int, default=2, help="axles found from the mesh (Minion: 4); the front one steers, "
+                    "behind the first the two sides turn as one part (the runtime's part count)")
     ap.add_argument("--saturation", type=float, default=1.35)
     ap.add_argument("--contrast", type=float, default=1.12)
     a = ap.parse_args()
@@ -137,41 +139,45 @@ def main():
     faces = np.asarray(g.faces, np.uint32)
     # the wheels: each tire's cylinder (axle along x), on each side
     if a.wheels == "none":
-        yr = yf = r = 0.0
+        axles, r = [], 0.0
     elif a.wheels:
         yr, yf, r = (float(x) for x in a.wheels.split(","))
-    else:  # the contact patches: the lowest points, in two groups along the length (the largest gap between them)
+        axles = [yr, yf]
+    else:  # the contact patches: the lowest points, in as many groups along the length as axles (the largest gaps)
         low = np.sort(v[v[:, 2] < v[:, 2].min() + 1.0, 1])
-        cut = np.argmax(np.diff(low))
-        yr, yf = (low[0] + low[cut]) / 2, (low[cut + 1] + low[-1]) / 2
+        cuts = np.sort(np.argsort(np.diff(low))[-(a.axles - 1):]) + 1
+        axles = [(p[0] + p[-1]) / 2 for p in np.split(low, cuts)]  # (rear to front)
         best = (0, 8.0)
         half = np.abs(v[:, 0]).max()
         for r_try in np.arange(3.0, (v[:, 2].max() - v[:, 2].min()) * 0.45, 0.25):
             zc_try = v[:, 2].min() + r_try
             cnt = 0
-            for yc in (yr, yf):
+            for yc in axles:
                 rad = np.c_[np.zeros(len(v)), v[:, 1] - yc, v[:, 2] - zc_try]
                 dist = np.linalg.norm(rad, axis=1)
                 rad /= dist[:, None] + 1e-6
                 cnt += int(((np.abs(v[:, 0]) > 0.6 * half) & (np.abs(dist - r_try) < 0.8) & ((n * rad).sum(1) > 0.7)).sum())
             best = max(best, (cnt, float(r_try)))
         r = best[1]
-        print(f"wheels found: rear axle y {yr:.1f}, front {yf:.1f}, radius {r:.2f} ({best[0]} tread points)")
+        print(f"wheels found: axles y {' '.join(f'{y:.1f}' for y in axles)}, radius {r:.2f} ({best[0]} tread points)")
     zc = v[:, 2].min() + r
     half = np.abs(v[:, 0]).max()
     cen = v[faces].mean(1)
     groups, used = [], np.zeros(len(faces), bool)
-    for kind, yc in ((1, yf), (2, yr)) if r else ():
-        for side in (-1, 1):
+    for i, yc in enumerate(axles[::-1] if r else ()):  # (front first: it steers, each side apart)
+        kind = 1 if i == 0 else 2
+        for sides in ((-1,), (1,)) if kind == 1 or len(axles) == 2 else ((-1, 1),):
             vd = np.hypot(v[faces][:, :, 1] - yc, v[faces][:, :, 2] - zc).max(1)  # (every corner inside: no fender liner)
-            inside = (np.sign(cen[:, 0]) == side) & (np.abs(cen[:, 0]) > 0.6 * half) & (vd < r + 0.3)
+            inside = np.isin(np.sign(cen[:, 0]), sides) & (np.abs(cen[:, 0]) > 0.6 * half) & (vd < r + 0.3)
             inside &= ~used
             used |= inside
             wv = v[faces[inside]].reshape(-1, 3)  # the pivot: the cut wheel's own box centre (a tire is round)
-            piv = tuple(float(x) for x in (wv.min(0) + wv.max(0)) / 2) if len(wv) else (side * 20.0, yc, zc)
+            piv = tuple(float(x) for x in (wv.min(0) + wv.max(0)) / 2) if len(wv) else (sides[0] * 20.0, yc, zc)
+            if len(sides) == 2:
+                piv = (0.0,) + piv[1:]
             groups.append((kind, piv, np.nonzero(inside)[0]))
-            print(f"wheel {'front' if kind == 1 else 'rear'} {'left' if side < 0 else 'right'}: {inside.sum()} triangles, "
-                  f"centre {np.round(groups[-1][1], 1)}")
+            print(f"wheel {'front' if kind == 1 else 'rear'} {'both' if len(sides) == 2 else 'left' if sides[0] < 0 else 'right'}: "
+                  f"{inside.sum()} triangles, centre {np.round(groups[-1][1], 1)}")
     groups.insert(0, (0, (0.0, 0.0, 0.0), np.nonzero(~used)[0]))
     out = Path(a.out)
     out.mkdir(parents=True, exist_ok=True)
