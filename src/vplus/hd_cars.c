@@ -128,7 +128,7 @@ static void load(void)
                 cars[ncars].group[gi].first = (int)w[0], cars[ncars].group[gi].count = (int)w[1], cars[ncars].group[gi].kind = (int)w[2];
                 memcpy(cars[ncars].group[gi].pivot, g + 12, 12);
                 if (w[2] == 1) yf = cars[ncars].group[gi].pivot[1], zc = cars[ncars].group[gi].pivot[2];
-                if (w[2] == 2) yr = cars[ncars].group[gi].pivot[1];
+                if (w[2] == 2) yr = cars[ncars].group[gi].pivot[1], zc = zc ? zc : cars[ncars].group[gi].pivot[2]; /* (Axel: rear only) */
             }
             for (uint32_t i = 0; i < nv; i++) { /* (the lowest point: the tires' contact, for the radius) */
                 float z;
