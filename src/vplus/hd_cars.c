@@ -5,7 +5,8 @@
  * - ui/cars/<CODE>.hdm and <CODE>.jpg (tools/art/car_hd_mesh.py): the mesh in the car's model frame and units in
  *   groups (the body, each wheel with its centre), its texture, and the signatures of the PS1 meshes it stands for
  *   (FNV-1a of the first 4 vertices and the primitive count: vertices are never rewritten at load). Signatures: 3 intact
- *   bodies (its LODs), 3 damaged ones, then 4 tires (left out: the HD body has its own wheels).
+ *   bodies (its LODs), 3 damaged ones, then the tires and other parts it covers (left out: the HD body has them); HDM3
+ *   adds each one's place in its look (a body under an offset node is drawn back in the look's frame).
  * - The model emitter (800CDC54, vplus/precise.c's vp_ModelEmit) gets each view's draw entries: {mesh, translation,
  *   shift, light record, rotation slot}. A matching entry of a world view is taken out and recorded with the camera
  *   transform it would have used (the slot's rotation R, R * translation), the projection (OFX, OFY, H) and the PS1
@@ -34,11 +35,12 @@
 const char *ui_folder(void);
 int port_ot_is_world(uint32_t madr); /* vplus/port_config.c */
 
-enum { CARS = 16, SIGS = 16, GROUPS = 8, QUEUE = 64, INSTANCES = 32, BODIES = 3 }; /* (CARS: the renderer's mesh slots) */
+enum { CARS = 16, SIGS = 48, GROUPS = 8, QUEUE = 64, INSTANCES = 32, BODIES = 3 }; /* (CARS: the renderer's mesh slots) */
 static const char *const CODES[] = {"RK", "HH", "OT", "WH", "MG", "PV", "TH", "SP", "IR", "AX", "FL", "HS", "ST", "MN", "BB"};
 static struct {
     int slot, nsig, ngroup;
     uint32_t sig[SIGS];
+    float off[SIGS][3]; /* each mesh's place in its look (HDM3): the HD body is drawn in the look's frame */
     struct { int first, count, kind; float pivot[3]; } group[GROUPS];
     float radius, wheelbase;
 } cars[CARS];
@@ -101,11 +103,12 @@ static void load(void)
         snprintf(path, sizeof path, "%sui/cars/%s.jpg", ui_folder(), CODES[k]);
         uint8_t *t = read_file(path, &tn);
         uint32_t nv = 0, ni = 0, ns = 0, ng = 0;
-        int ok = t && n >= 20 && !memcmp(m, "HDM2", 4);
+        int v3 = n >= 4 && !memcmp(m, "HDM3", 4), ok = t && n >= 20 && (v3 || !memcmp(m, "HDM2", 4));
         if (ok) memcpy(&nv, m + 4, 4), memcpy(&ni, m + 8, 4), memcpy(&ns, m + 12, 4);
-        ok = ok && ns >= BODIES * 2 && ns <= SIGS && 20 + 4L * ns <= n;
-        if (ok) memcpy(&ng, m + 16 + 4 * ns, 4);
-        long at = 20 + 4L * ns + 24L * ng;
+        long gs = 16 + 4L * ns + (v3 ? 12L * ns : 0); /* (the group count) */
+        ok = ok && ns >= BODIES * 2 && ns <= SIGS && gs + 4 <= n;
+        if (ok) memcpy(&ng, m + gs, 4);
+        long at = gs + 4 + 24L * ng;
         ok = ok && ng >= 1 && ng <= GROUPS && at + 32L * nv + 4L * ni <= n;
         int tw = 0, th = 0, comp;
         uint8_t *rgba = ok ? stbi_load_from_memory(t, (int)tn, &tw, &th, &comp, 4) : NULL;
@@ -115,9 +118,11 @@ static void load(void)
             cars[ncars].nsig = (int)ns;
             cars[ncars].ngroup = (int)ng;
             memcpy(cars[ncars].sig, m + 16, 4 * ns);
+            memset(cars[ncars].off, 0, sizeof cars[ncars].off);
+            if (v3) memcpy(cars[ncars].off, m + 16 + 4 * ns, 12 * ns);
             float yf = 0, yr = 0, zc = 0, zmin = 1e9f;
             for (uint32_t gi = 0; gi < ng; gi++) {
-                const uint8_t *g = m + 20 + 4 * ns + 24 * gi;
+                const uint8_t *g = m + gs + 4 + 24 * gi;
                 uint32_t w[3];
                 memcpy(w, g, 12);
                 cars[ncars].group[gi].first = (int)w[0], cars[ncars].group[gi].count = (int)w[1], cars[ncars].group[gi].kind = (int)w[2];
@@ -269,7 +274,8 @@ void vp_hd_cars_emit(CPU *c)
                 int16_t R[9], L[9], LR[9], C[9];
                 int32_t bk[3];
                 memcpy(R, r, 18), memcpy(L, l, 18), memcpy(LR, lr + 12, 18), memcpy(bk, lr, 12), memcpy(C, cam, 18);
-                float t[3] = {(float)(int32_t)mem_r32(c, e + 4), (float)(int32_t)mem_r32(c, e + 8), (float)(int32_t)mem_r32(c, e + 12)};
+                float t[3]; /* (less the mesh's place in its look: the HD body is in the look's frame) */
+                for (int k = 0; k < 3; k++) t[k] = (float)(int32_t)mem_r32(c, e + 4 + 4u * (uint32_t)k) - cars[car].off[sigi][k];
                 memset(p, 0, sizeof d->p);
                 for (int row = 0; row < 3; row++) {
                     for (int col = 0; col < 3; col++) p[row * 4 + col] = R[row * 3 + col] / 4096.0f;
@@ -320,8 +326,11 @@ void vp_hd_cars_draw(uint32_t madr)
 {
     if (state <= 0 || !nqueue) return;
     uint32_t ot = 0;
-    for (int q = 0; q < nqueue; q++)
-        if (((madr & 0xFFFFFFu) - (queue[q].ot & 0xFFFFFFu)) < 0x10000u) { ot = queue[q].ot; break; } /* (the DMA's address: physical) */
+    uint32_t best = 0x10000u; /* (the DMA's address: physical; the nearest table below it: double-buffered tables sit 0x4000 apart) */
+    for (int q = 0; q < nqueue; q++) {
+        uint32_t d = (madr & 0xFFFFFFu) - (queue[q].ot & 0xFFFFFFu);
+        if (d < best) best = d, ot = queue[q].ot;
+    }
     if (!ot) return;
     static int told;
     for (int q = 0; q < nqueue; q++) {

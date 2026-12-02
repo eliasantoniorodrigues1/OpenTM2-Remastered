@@ -11,8 +11,9 @@ the game's model frame and written as <out>/<CAR>.hdm plus <CAR>.jpg.
 - Signatures: every mesh of the original body it replaces (the intact and damaged bodies' LOD meshes and the tires),
   by the FNV-1a hash of their first four vertices (32 bytes; vertices are never rewritten at load, unlike primitives).
 
-.hdm, little-endian: "HDM2", u32 vertex count, u32 index count, u32 signature count, u32 signatures[] (the intact
-bodies, the damaged bodies, then the tires: as REPLACED), u32 group count, per group u32 first index, u32 index count,
+.hdm, little-endian: "HDM3", u32 vertex count, u32 index count, u32 signature count, u32 signatures[] (the intact
+bodies, the damaged bodies, then the tires and other pieces: as REPLACED), f32 offset[3] per signature (the mesh's
+place in its look: the mesh is drawn in the look's frame), u32 group count, per group u32 first index, u32 index count,
 u32 kind (0 the body, 1 a front wheel, 2 a rear wheel), f32 pivot[3] (the wheel's centre), then per vertex f32
 position[3] (model units), f32 normal[3], f32 uv[2] (0..1, v down), then u32 indices[] (triangles, by group).
 
@@ -34,15 +35,23 @@ from car_parts import find  # noqa: E402
 
 
 def replaced(m):
-    """the intact body's LOD meshes, the damaged body's (each list padded to 3: the runtime's layout), then the tires"""
+    """the intact body's LOD meshes, the damaged body's (each list padded to 3: the runtime's layout), then the tires and
+    the other pieces the HD body covers; each one's place in its look; and the intact look's meshes (for its size)"""
     rid, looks = find(m)
-    bodies = []
-    for body, _ in looks[:2]:
-        body = list(body) or list(looks[0][0])
+    bodies, at = [], {}
+    for lk in looks[:2]:
+        body = list(lk["body"]) or list(looks[0]["body"])
         bodies += (body + [body[-1]] * 3)[:3]
+        at.update(lk["at"])
     if len(bodies) < 6:
         bodies += bodies[:3]
-    return bodies, [x for _, t in looks for x in t], len(looks[0][1])
+    hidden = []
+    for lk in looks[:2]:
+        hidden += [x for x in lk["tires"] + lk["parts"] if x not in hidden and x not in bodies]
+    intact = looks[0]  # (sized by the near meshes: a far LOD's vertices are coarser and larger)
+    near = [x for x in intact["body"][-1:] + intact["parts"] + intact["tires"] if intact["band"].get(x, 0) == 0]
+    core = [x for x in near if x not in intact["parts"]]  # (centred and sized across by these: a turret can sit off to a side)
+    return bodies, hidden, at, ([x for x in near if x not in intact["tires"]], [x for x in near if x in intact["tires"]], core)
 
 
 def sig(dmd, m, o):
@@ -66,23 +75,26 @@ def main():
     ap.add_argument("--flip", action="store_true")
     ap.add_argument("--lift", type=float, default=0.0)
     ap.add_argument("--quality", type=int, default=92)
-    ap.add_argument("--wheels", default="", help="rear axle y, front axle y, radius (model units): found from the mesh if left out")
+    ap.add_argument("--wheels", default="", help="rear axle y, front axle y, radius (model units): found from the mesh if left out; "
+                    "'none': no turning wheels (Mr. Grimm's bike, Axel, Minion)")
     ap.add_argument("--saturation", type=float, default=1.35)
     ap.add_argument("--contrast", type=float, default=1.12)
     a = ap.parse_args()
     code = Path(a.car).name.upper()
     dmd = Path(a.car + ".DMD").read_bytes()
     m = Model(dmd)
-    sigs, boxes = [], []
-    bodies, tire_meshes, intact_tires = replaced(m)
-    for o in bodies + tire_meshes:
+    bodies, hidden, at, (shell, tire_meshes, core) = replaced(m)
+    sigs = [sig(dmd, m, o) for o in bodies + hidden]
+    offs = [at.get(o, (0, 0, 0)) for o in bodies + hidden]
+
+    def verts(o):  # (in the look's frame)
         vo = m.off(m.u32(o + 4))
-        sigs.append(sig(dmd, m, o))
         nv = max(max(p[2]) for p in m.prims(o)) + 1
-        boxes.append(np.array([struct.unpack_from("<hhh", dmd, vo + 8 * i) for i in range(nv)], np.float32))
-    body = boxes[2]  # the intact near body
-    tires = np.concatenate(boxes[6:6 + intact_tires]) if intact_tires else body  # (the intact look's)
+        return np.array([struct.unpack_from("<hhh", dmd, vo + 8 * i) for i in range(nv)], np.float32) + np.array(at.get(o, (0, 0, 0)), np.float32)
+    body = np.concatenate([verts(o) for o in shell])
+    tires = np.concatenate([verts(o) for o in tire_meshes]) if tire_meshes else body
     whole = np.concatenate([body, tires])
+    core = np.concatenate([verts(o) for o in core]) if core else whole
     print("signatures", " ".join(f"{s:08X}" for s in sigs))
 
     scene = trimesh.load(a.glb, force="scene")
@@ -103,13 +115,14 @@ def main():
     s = (hi_b[1] - lo_b[1]) / (v[:, 1].max() - v[:, 1].min())
     v = v * s
     c = (v.max(0) + v.min(0)) / 2
-    v[:, 0] += (lo_b[0] + hi_b[0]) / 2 - c[0]
+    lo_c, hi_c = core.min(0), core.max(0)
+    v[:, 0] += (lo_c[0] + hi_c[0]) / 2 - c[0]
     v[:, 1] += (lo_b[1] + hi_b[1]) / 2 - c[1]
     v[:, 2] += tires[:, 2].min() - v[:, 2].min() + a.lift
     # the width: at most 12% over the original's (a generated car can come out stocky: a squash across)
-    kx = 1.12 * (hi_b[0] - lo_b[0]) / (v[:, 0].max() - v[:, 0].min())
+    kx = 1.12 * (hi_c[0] - lo_c[0]) / (v[:, 0].max() - v[:, 0].min())
     if kx < 1:
-        v[:, 0] = (lo_b[0] + hi_b[0]) / 2 + (v[:, 0] - (lo_b[0] + hi_b[0]) / 2) * kx
+        v[:, 0] = (lo_c[0] + hi_c[0]) / 2 + (v[:, 0] - (lo_c[0] + hi_c[0]) / 2) * kx
         n[:, 0] /= kx
         n /= np.linalg.norm(n, axis=1, keepdims=True) + 1e-12
     # the height: the original's roof plus 2 units (the generated cars come out tall: a squash, not a smaller car)
@@ -123,7 +136,9 @@ def main():
           f"tires z {tires[:, 2].min()}..{tires[:, 2].max()})")
     faces = np.asarray(g.faces, np.uint32)
     # the wheels: each tire's cylinder (axle along x), on each side
-    if a.wheels:
+    if a.wheels == "none":
+        yr = yf = r = 0.0
+    elif a.wheels:
         yr, yf, r = (float(x) for x in a.wheels.split(","))
     else:  # the contact patches: the lowest points, in two groups along the length (the largest gap between them)
         low = np.sort(v[v[:, 2] < v[:, 2].min() + 1.0, 1])
@@ -146,7 +161,7 @@ def main():
     half = np.abs(v[:, 0]).max()
     cen = v[faces].mean(1)
     groups, used = [], np.zeros(len(faces), bool)
-    for kind, yc in ((1, yf), (2, yr)):
+    for kind, yc in ((1, yf), (2, yr)) if r else ():
         for side in (-1, 1):
             vd = np.hypot(v[faces][:, :, 1] - yc, v[faces][:, :, 2] - zc).max(1)  # (every corner inside: no fender liner)
             inside = (np.sign(cen[:, 0]) == side) & (np.abs(cen[:, 0]) > 0.6 * half) & (vd < r + 0.3)
@@ -161,7 +176,8 @@ def main():
     out = Path(a.out)
     out.mkdir(parents=True, exist_ok=True)
     with open(out / f"{code}.hdm", "wb") as f:
-        f.write(b"HDM2" + struct.pack("<3I", len(v), faces.size, len(sigs)) + struct.pack(f"<{len(sigs)}I", *sigs))
+        f.write(b"HDM3" + struct.pack("<3I", len(v), faces.size, len(sigs)) + struct.pack(f"<{len(sigs)}I", *sigs))
+        f.write(np.asarray(offs, np.float32).tobytes())
         f.write(struct.pack("<I", len(groups)))
         first = 0
         for kind, piv, fi in groups:
