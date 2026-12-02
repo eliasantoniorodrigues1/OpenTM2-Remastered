@@ -63,6 +63,8 @@ void vp_ModelEmit(CPU *c)
         }
         c->r[6] = (uint32_t)count;
     }
+    void vp_hd_cars_emit(CPU *c); /* vplus/hd_cars.c: the HD cars' entries taken out (drawn natively) */
+    vp_hd_cars_emit(c);
     if (vp_emit_fine && !off) {
         uint32_t entries = c->r[5];
         int count = (int)c->r[6];

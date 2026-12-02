@@ -727,6 +727,7 @@ static void gpu_dma_inner(uint32_t madr, uint32_t bcr, uint32_t chcr)
          * times: the game frozen (the user's Gun Game at a respawn, 2026-10-29?). Brent's check: the walk's mark moved
          * to the node at each power of two; met again, the list loops: the walk ends there (logged) */
         uint32_t mark = 0xFFFFFFFFu, power = 1, steps = 0;
+        int hd_cars_done = !depth_active();
         gpu_walking = madr;
         gpu_ot_prev = 0;
         for (int guard = 0; guard < 0x100000; guard++) {
@@ -740,6 +741,11 @@ static void gpu_dma_inner(uint32_t madr, uint32_t bcr, uint32_t chcr)
             if (++steps == power) { mark = a; power <<= 1; steps = 0; }
             int slot = gpu_ot_world ? port_ot_slot(0x80000000u | a) : -1;
             if (slot >= 0 || !gpu_ot_world) gpu_ot_slot = slot; /* (a packet: the slot whose entry linked to it) */
+            if (gpu_ot_world && !hd_cars_done && slot >= 0 && slot < 4090) { /* (the sky drawn: the HD cars now) */
+                void vp_hd_cars_draw(uint32_t madr); /* vplus/hd_cars.c */
+                hd_cars_done = 1;
+                vp_hd_cars_draw(madr);
+            }
             uint32_t head = mem_r32(&M.cpu, 0x80000000u | a);
             uint32_t n = head >> 24;
             static int hide_slot = -2; /* tests: TM2PC_HIDE_SLOT=N, the 3D order table's entry N not drawn */
@@ -771,6 +777,10 @@ static void gpu_dma_inner(uint32_t madr, uint32_t bcr, uint32_t chcr)
         }
         gpu_ot_slot = -1;
         gpu_walking = 0;
+        if (gpu_ot_world && depth_active() && gpu_backend->post_world) {
+            void vp_post_world(void); /* vplus/postfx.c: the view's 3D done, its HUD not yet drawn */
+            vp_post_world();
+        }
         return;
     }
     uint32_t words = mode == 0 ? ((bcr & 0xFFFF) ? (bcr & 0xFFFF) : 0x10000) : (bcr & 0xFFFF) * (bcr >> 16);

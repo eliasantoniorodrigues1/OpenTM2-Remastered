@@ -211,6 +211,23 @@ static void clear_depth(void)
     Psyz_GpuClearDepth();
 }
 
+static int mesh_load(int id, const float *vtx, int nv, const unsigned *idx, int ni, const unsigned char *rgba, int tw, int th)
+{
+    flush();
+    return Psyz_VideoMeshLoad(id, vtx, nv, idx, ni, rgba, tw, th);
+}
+static void mesh_draw(int id, const float *p, int n)
+{
+    flush();
+    Psyz_VideoMeshDraw(id, p, n);
+}
+
+static int post_world(const float *p, int n)
+{
+    flush();
+    return Psyz_VideoPostWorld(p, n);
+}
+
 static void upload(int x, int y, int w, int h, const uint16_t *p)
 {
     flush();
@@ -474,6 +491,22 @@ void gpu_psyz_present(void) /* vplus/interp.c (uncapped): what was drawn, shown 
 static void vblank(void)
 {
     flush();
+    { /* (OpenTM2 Remastered, tests: TM2PC_FPS_LOG=1, the frames a second and the slowest, every 5 seconds) */
+        static int on = -1, n;
+        static uint64_t from, last, worst;
+        if (on < 0) on = getenv("TM2PC_FPS_LOG") != NULL;
+        if (on) {
+            uint64_t now = SDL_GetTicksNS();
+            if (last && now - last > worst) worst = now - last;
+            last = now;
+            if (!from) from = now;
+            n++;
+            if (now - from >= 5000000000ull) {
+                fprintf(stderr, "fps: %.1f (slowest frame %.1f ms)\n", n * 1e9 / (double)(now - from), worst / 1e6);
+                from = now, n = 0, worst = 0;
+            }
+        }
+    }
     resolution_vblank();
     if (display.rgb24) {
         show_rgb24();
@@ -554,4 +587,5 @@ static void download_bank(int bank, int x, int y, int w, int h, uint16_t *p)
 static int banks(void) { return Psyz_VideoBanksSupported(); }
 
 const GpuBackend gpu_psyz_backend = {"psyz", init, command, upload, download, copy, fill, gp1, vblank, capture, polygon,
-                                     upload_bank, download_bank, banks, polygon_depth, clear_depth};
+                                     upload_bank, download_bank, banks, polygon_depth, clear_depth,
+                                     post_world, mesh_load, mesh_draw};

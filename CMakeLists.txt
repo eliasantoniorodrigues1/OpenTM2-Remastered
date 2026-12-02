@@ -135,6 +135,8 @@ add_executable(tm2pc
     src/vplus/interp.c
     src/vplus/wide.c
     src/vplus/precise.c
+    src/vplus/postfx.c
+    src/vplus/hd_cars.c
     src/vplus/hud_layout.c
     src/vplus/hud_styles.c
     src/vplus/world_marks.c

@@ -36,6 +36,12 @@ typedef struct GpuBackend {
      * its bias (that much farther, in its depth's units: ties), and emptying the buffer before a view (NULL: none, polygons in command order as the PS1). */
     void (*polygon_depth)(const uint32_t *words, int count, const float *xyw, int depth, float bias);
     void (*clear_depth)(void);
+    /* Optional (OpenTM2 Remastered): the world's post-processing over the view just drawn, before its 2D (p: see
+     * Psyz_VideoPostWorld); 0 when nothing was done. */
+    int (*post_world)(const float *p, int n);
+    /* Optional (OpenTM2 Remastered): native meshes (Psyz_VideoMeshLoad / Psyz_VideoMeshDraw): load into slot id, draw now. */
+    int (*mesh_load)(int id, const float *vtx, int nv, const unsigned *idx, int ni, const unsigned char *rgba, int tw, int th);
+    void (*mesh_draw)(int id, const float *p, int n);
 } GpuBackend;
 
 extern const GpuBackend gpu_null_backend;
