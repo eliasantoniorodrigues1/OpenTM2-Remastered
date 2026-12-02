@@ -4,7 +4,7 @@ the game's model frame and written as <out>/<CAR>.hdm plus <CAR>.jpg.
 
     python tools/art/car_hd_mesh.py --glb rk.glb --car work/cars/RK --out work/cars/hd [--flip] [--lift 0]
 
-- The .glb is glTF's frame (Y up); its longest axis is taken as the length, the shortest as the height. The game's car
+- The .glb is glTF's frame (Y up, kept as the height); the longer horizontal axis is taken as the length. The game's car
   frame is X across, Y forward, Z up, in model units (tools/art/dmd_dump.py), scaled uniformly so the length matches
   the original near body's, centred across and along, its lowest point on the tires' (--lift raises it). --flip
   turns it 180 degrees (front and back swapped).
@@ -30,9 +30,19 @@ import trimesh
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from dmd_dump import Model  # noqa: E402
+from car_parts import find  # noqa: E402
 
-# Roadkill (RK.DMD): the intact body's LODs, the damaged body's LODs, the tires (two frames)
-REPLACED = {"RK": [0x1CC8, 0x1F7C, 0x2610, 0x3710, 0x3A78, 0x41BC, 0x32A4, 0x34E8, 0x4D44, 0x5018]}
+
+def replaced(m):
+    """the intact body's LOD meshes, the damaged body's (each list padded to 3: the runtime's layout), then the tires"""
+    rid, looks = find(m)
+    bodies = []
+    for body, _ in looks[:2]:
+        body = list(body) or list(looks[0][0])
+        bodies += (body + [body[-1]] * 3)[:3]
+    if len(bodies) < 6:
+        bodies += bodies[:3]
+    return bodies, [x for _, t in looks for x in t], len(looks[0][1])
 
 
 def sig(dmd, m, o):
@@ -56,7 +66,7 @@ def main():
     ap.add_argument("--flip", action="store_true")
     ap.add_argument("--lift", type=float, default=0.0)
     ap.add_argument("--quality", type=int, default=92)
-    ap.add_argument("--wheels", default="-39.8,28.5,9.3", help="rear axle y, front axle y, radius (model units)")
+    ap.add_argument("--wheels", default="", help="rear axle y, front axle y, radius (model units): found from the mesh if left out")
     ap.add_argument("--saturation", type=float, default=1.35)
     ap.add_argument("--contrast", type=float, default=1.12)
     a = ap.parse_args()
@@ -64,13 +74,15 @@ def main():
     dmd = Path(a.car + ".DMD").read_bytes()
     m = Model(dmd)
     sigs, boxes = [], []
-    for o in REPLACED[code]:
+    bodies, tire_meshes, intact_tires = replaced(m)
+    for o in bodies + tire_meshes:
         vo = m.off(m.u32(o + 4))
         sigs.append(sig(dmd, m, o))
         nv = max(max(p[2]) for p in m.prims(o)) + 1
         boxes.append(np.array([struct.unpack_from("<hhh", dmd, vo + 8 * i) for i in range(nv)], np.float32))
     body = boxes[2]  # the intact near body
-    tires = np.concatenate(boxes[6:8])
+    tires = np.concatenate(boxes[6:6 + intact_tires]) if intact_tires else body  # (the intact look's)
+    whole = np.concatenate([body, tires])
     print("signatures", " ".join(f"{s:08X}" for s in sigs))
 
     scene = trimesh.load(a.glb, force="scene")
@@ -79,21 +91,27 @@ def main():
     n = np.asarray(g.vertex_normals, np.float64)
     uv = np.asarray(g.visual.uv, np.float64)
     ext = v.max(0) - v.min(0)
-    order = np.argsort(ext)  # height, width, length
-    # game: x = width axis, y = length axis, z = height axis (glTF Y up stays up)
-    perm = [order[1], order[2], order[0]]
+    # game: x = width axis, y = length axis, z = height axis (glTF Y up stays up; a van is taller than it is wide)
+    wide, long_ = (0, 2) if ext[0] < ext[2] else (2, 0)
+    perm = [wide, long_, 1]
     v, n = v[:, perm], n[:, perm]
     if np.linalg.det(np.eye(3)[perm]) < 0:  # (an odd permutation mirrors: x flipped back)
         v[:, 0], n[:, 0] = -v[:, 0], -n[:, 0]
     if a.flip:
         v[:, :2], n[:, :2] = -v[:, :2], -n[:, :2]
-    lo_b, hi_b = body.min(0), body.max(0)
+    lo_b, hi_b = whole.min(0), whole.max(0)
     s = (hi_b[1] - lo_b[1]) / (v[:, 1].max() - v[:, 1].min())
     v = v * s
     c = (v.max(0) + v.min(0)) / 2
     v[:, 0] += (lo_b[0] + hi_b[0]) / 2 - c[0]
     v[:, 1] += (lo_b[1] + hi_b[1]) / 2 - c[1]
     v[:, 2] += tires[:, 2].min() - v[:, 2].min() + a.lift
+    # the width: at most 12% over the original's (a generated car can come out stocky: a squash across)
+    kx = 1.12 * (hi_b[0] - lo_b[0]) / (v[:, 0].max() - v[:, 0].min())
+    if kx < 1:
+        v[:, 0] = (lo_b[0] + hi_b[0]) / 2 + (v[:, 0] - (lo_b[0] + hi_b[0]) / 2) * kx
+        n[:, 0] /= kx
+        n /= np.linalg.norm(n, axis=1, keepdims=True) + 1e-12
     # the height: the original's roof plus 2 units (the generated cars come out tall: a squash, not a smaller car)
     top = hi_b[2] + 2 + a.lift
     k = (top - v[:, 2].min()) / (v[:, 2].max() - v[:, 2].min())
@@ -105,14 +123,33 @@ def main():
           f"tires z {tires[:, 2].min()}..{tires[:, 2].max()})")
     faces = np.asarray(g.faces, np.uint32)
     # the wheels: each tire's cylinder (axle along x), on each side
-    yr, yf, r = (float(x) for x in a.wheels.split(","))
-    zc = tires[:, 2].min() + 0.2 + r if False else v[:, 2].min() + r
+    if a.wheels:
+        yr, yf, r = (float(x) for x in a.wheels.split(","))
+    else:  # the contact patches: the lowest points, in two groups along the length (the largest gap between them)
+        low = np.sort(v[v[:, 2] < v[:, 2].min() + 1.0, 1])
+        cut = np.argmax(np.diff(low))
+        yr, yf = (low[0] + low[cut]) / 2, (low[cut + 1] + low[-1]) / 2
+        best = (0, 8.0)
+        half = np.abs(v[:, 0]).max()
+        for r_try in np.arange(3.0, (v[:, 2].max() - v[:, 2].min()) * 0.45, 0.25):
+            zc_try = v[:, 2].min() + r_try
+            cnt = 0
+            for yc in (yr, yf):
+                rad = np.c_[np.zeros(len(v)), v[:, 1] - yc, v[:, 2] - zc_try]
+                dist = np.linalg.norm(rad, axis=1)
+                rad /= dist[:, None] + 1e-6
+                cnt += int(((np.abs(v[:, 0]) > 0.6 * half) & (np.abs(dist - r_try) < 0.8) & ((n * rad).sum(1) > 0.7)).sum())
+            best = max(best, (cnt, float(r_try)))
+        r = best[1]
+        print(f"wheels found: rear axle y {yr:.1f}, front {yf:.1f}, radius {r:.2f} ({best[0]} tread points)")
+    zc = v[:, 2].min() + r
+    half = np.abs(v[:, 0]).max()
     cen = v[faces].mean(1)
     groups, used = [], np.zeros(len(faces), bool)
     for kind, yc in ((1, yf), (2, yr)):
         for side in (-1, 1):
             vd = np.hypot(v[faces][:, :, 1] - yc, v[faces][:, :, 2] - zc).max(1)  # (every corner inside: no fender liner)
-            inside = (np.sign(cen[:, 0]) == side) & (np.abs(cen[:, 0]) > 15.5) & (vd < r + 0.3)
+            inside = (np.sign(cen[:, 0]) == side) & (np.abs(cen[:, 0]) > 0.6 * half) & (vd < r + 0.3)
             inside &= ~used
             used |= inside
             wv = v[faces[inside]].reshape(-1, 3)  # the pivot: the cut wheel's own box centre (a tire is round)

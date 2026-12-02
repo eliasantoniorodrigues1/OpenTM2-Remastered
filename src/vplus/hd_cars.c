@@ -34,7 +34,7 @@
 const char *ui_folder(void);
 int port_ot_is_world(uint32_t madr); /* vplus/port_config.c */
 
-enum { CARS = 4, SIGS = 16, GROUPS = 8, QUEUE = 64, INSTANCES = 32, BODIES = 3 };
+enum { CARS = 16, SIGS = 16, GROUPS = 8, QUEUE = 64, INSTANCES = 32, BODIES = 3 }; /* (CARS: the renderer's mesh slots) */
 static const char *const CODES[] = {"RK", "HH", "OT", "WH", "MG", "PV", "TH", "SP", "IR", "AX", "FL", "HS", "ST", "MN", "BB"};
 static struct {
     int slot, nsig, ngroup;
