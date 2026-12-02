@@ -85,6 +85,8 @@ def main():
                     "(knobby tread: more)")
     ap.add_argument("--wheel-inner", type=float, default=0.6, help="a wheel's inner face, as a fraction of the half width "
                     "(inside 0.6 only the ring outside half the radius: a tire's inner sidewall, not the axle's frame)")
+    ap.add_argument("--no-squash", action="store_true", help="keep the height (Axel: his posts stand over the wheels, "
+                    "and a squash would make the wheels oval)")
     ap.add_argument("--saturation", type=float, default=1.35)
     ap.add_argument("--contrast", type=float, default=1.12)
     a = ap.parse_args()
@@ -136,7 +138,7 @@ def main():
     # the height: the original's roof plus 2 units (the generated cars come out tall: a squash, not a smaller car)
     top = hi_b[2] + 2 + a.lift
     k = (top - v[:, 2].min()) / (v[:, 2].max() - v[:, 2].min())
-    if k < 1:
+    if k < 1 and not a.no_squash:
         v[:, 2] = v[:, 2].min() + (v[:, 2] - v[:, 2].min()) * k
         n[:, 2] /= k
         n /= np.linalg.norm(n, axis=1, keepdims=True) + 1e-12
