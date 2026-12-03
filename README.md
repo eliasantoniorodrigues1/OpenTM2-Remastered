@@ -40,7 +40,8 @@ dividida, widescreen, Vanilla Plus e mods.
 ### Abertura e tela de título
 - A abertura (a estrada até o logo) em 1280×960 e 60 FPS: os blocos de compressão do vídeo de 1996 removidos, ampliada
   por IA e com os quadros intermediários criados (RIFE). O som, o tempo e o botão de pular continuam os do disco.
-- Em andamento: a tela de título animada em HD (fogo vivo, brasas e brilho no logo cromado). A abertura já termina nela.
+- A tela de título animada em HD: fogo vivo, brasas subindo e um brilho passando pelo logo cromado, em loop
+  contínuo. A abertura termina nela.
 
 ### Desempenho
 - Roda travado nos 60 FPS do jogo (59,8) no Legion Go, com tudo isso ligado.
@@ -67,7 +68,7 @@ Sem os arquivos de HD o jogo roda normalmente, com as texturas do OpenTM2.
 |---|---|
 | `TM2PC_POSTFX=0` | Desliga o pós-processamento (iluminação, névoa, cor) |
 | `TM2PC_HD_CARS=0` | Volta aos carros originais do PS1 |
-| `TM2PC_HD_MOVIES=0` | Volta à abertura original do disco |
+| `TM2PC_HD_MOVIES=0` | Volta à abertura e à tela de título originais |
 | `TM2PC_HD_TINT=1` | Diagnóstico: pinta de verde o que é desenhado em HD |
 | `TM2PC_FPS_LOG=1` | Mostra a taxa de quadros no log |
 
@@ -87,7 +88,8 @@ python -I tools/art/hd_upscale.py pack --work WORK --out "<jogo>/ui/hd_upscaled.
 Os carros: `tools/art/dmd_dump.py` lê o modelo original de um carro e `tools/art/car_hd_mesh.py` transforma um `.glb`
 texturizado em `ui/cars/<CARRO>.hdm` + `.jpg`. Os detalhes de cada ferramenta estão no começo do seu arquivo.
 
-A abertura: `tools/art/intro_hd.py` (`raw`, `upscale`, `interp`, `encode`) gera `ui/movies/TM2IN.mpg`.
+A abertura: `tools/art/intro_hd.py` (`raw`, `upscale`, `interp`, `encode`) gera `ui/movies/TM2IN.mpg`. A tela de título:
+`tools/art/title_anim.py` cria o loop e `intro_hd.py title` gera `ui/movies/TITLE.mpg`.
 
 O que é gerado vem do seu disco: é conteúdo do jogo e não deve ser publicado.
 

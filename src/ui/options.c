@@ -62,6 +62,7 @@ void netplay_match_end(void);
 int netplay_in_match(void);
 const char *netplay_human_name(int h); /* net/game_tm2.c: a server's match's player h, as it began (NULL: none) */
 #include "menu_fiber.h"
+#include "pl_mpeg.h"
 static void ui_vsync(void) /* presents (and handles window events); tests: the live shot; a server's packets. Inside the online
                             * Options coroutine (menu_fiber.c): the game's turn instead (it presents, polls, keeps time) */
 {
@@ -5852,6 +5853,53 @@ void ui_pause_again(void) { pause_again = last_pause_port; }
 void ui_set_folder(const char *base) { snprintf(folder, sizeof folder, "%s", base); }
 const char *ui_folder(void) { return folder; } /* the game's folder (its ui/ files): vplus */
 
+/* (OpenTM2-Remastered) The animated HD title: ui/movies/TITLE.mpg, a seamless loop at 30 frames a second
+ * (tools/art/title_anim.py, tools/art/intro_hd.py title). Its frames are bg_title's pixels (its first one the profile
+ * screen's still picture), the painted hair burning in it (the PS1's hair frames are not drawn over it).
+ * TM2PC_HD_MOVIES=0: the disc's picture. */
+static plm_t *title_loop;
+static unsigned title_loop_gen; /* (bumped with each new frame: the scaled picture made again) */
+static void title_loop_on_video(plm_t *plm, plm_frame_t *f, void *user)
+{
+    (void)plm;
+    (void)user;
+    if ((int)f->width == bg_title.w && (int)f->height == bg_title.h) {
+        plm_frame_to_rgb(f, bg_title.px, bg_title.w * 3);
+        title_loop_gen++;
+    }
+}
+static void title_loop_open(void)
+{
+    const char *e = getenv("TM2PC_HD_MOVIES");
+    char path[1200];
+    if (e && !strcmp(e, "0")) return;
+    snprintf(path, sizeof path, "%sui/movies/TITLE.mpg", folder);
+    FILE *f = fopen(path, "rb");
+    if (!f) return;
+    fclose(f);
+    plm_t *p = plm_create_with_filename(path);
+    Image im = {0, 0, NULL};
+    if (!p || !plm_has_headers(p) || !plm_get_num_video_streams(p) ||
+        !image_resize(&im, plm_get_width(p), plm_get_height(p))) {
+        fprintf(stderr, "title: %s is not an MPEG-1 video: the disc's picture\n", path);
+        if (p) plm_destroy(p);
+        return;
+    }
+    image_free(&bg_title);
+    bg_title = im;
+    title_loop = p;
+    plm_set_audio_enabled(p, 0);
+    plm_set_loop(p, 1);
+    plm_set_video_decode_callback(p, title_loop_on_video, NULL);
+    plm_decode(p, 1.0 / plm_get_framerate(p));
+    fprintf(stderr, "title: the animated title from %s (%dx%d)\n", path, im.w, im.h);
+}
+/* the loop's next frame (each other VBlank) */
+static void title_loop_step(void)
+{
+    if (title_loop) plm_decode(title_loop, 1.0 / plm_get_framerate(title_loop));
+}
+
 static void load_art(void)
 {
     char path[1200];
@@ -5904,6 +5952,7 @@ static void load_art(void)
     emblem2 = image_load_bmp(path);
     snprintf(path, sizeof path, "%sui/title.bmp", folder);
     bg_title = image_load_bmp(path);
+    title_loop_open();
     snprintf(path, sizeof path, "%sui/hair.bmp", folder);
     hair = image_load_bmp(path);
     snprintf(path, sizeof path, "%sui/bar.bmp", folder);
@@ -10575,11 +10624,13 @@ static void compose_title(Image *c, int sel, int hair_frame)
      * hair over them for each of its frames */
     static Image base;
     static int base_sel = -1;
-    if (base.w != c->w || base.h != c->h || base_sel != sel) {
+    static unsigned base_gen;
+    if (base.w != c->w || base.h != c->h || base_sel != sel || base_gen != title_loop_gen) {
         if (!image_resize(&base, c->w, c->h))
             return;
         compose_title_base(&base, sel);
         base_sel = sel;
+        base_gen = title_loop_gen;
     }
     memcpy(c->px, base.px, (size_t)c->w * c->h * 3);
     draw_title_hair(c, hair_frame);
@@ -10587,6 +10638,7 @@ static void compose_title(Image *c, int sel, int hair_frame)
 
 static void draw_title_hair(Image *c, int hair_frame)
 {
+    if (title_loop) return; /* (burning in the HD loop) */
     if (hair.px && hair.w >= hair.h * HAIR_FRAMES) {
         View v = view_fit(c);
         static const uint8_t key[3] = {255, 0, 255};
@@ -10605,9 +10657,11 @@ static void compose_title_base(Image *c, int sel)
      * menu on a copy of it; the title's picture is on near-black: the sides take its edge color */
     static Image pic;
     static const uint8_t *pic_of;
-    if (pic.w != c->w || pic.h != c->h || pic_of != bg_title.px) {
+    static unsigned pic_gen;
+    if (pic.w != c->w || pic.h != c->h || pic_of != bg_title.px || pic_gen != title_loop_gen) {
         if (!image_resize(&pic, c->w, c->h)) return;
         pic_of = bg_title.px;
+        pic_gen = title_loop_gen;
         memset(pic.px, 0, (size_t)pic.w * pic.h * 3);
         if (bg_title.px) {
             unsigned sum[3] = {0, 0, 0};
@@ -10617,7 +10671,14 @@ static void compose_title_base(Image *c, int sel)
             uint8_t edge[3];
             for (int k = 0; k < 3; k++) edge[k] = (uint8_t)(sum[k] / (2u * (unsigned)bg_title.h));
             draw_fill(&pic, 0, 0, pic.w, pic.h, edge, 255);
-            draw_image(&pic, &bg_title, 0, 0, (float)bg_title.w, (float)bg_title.h, v.ox, v.oy, cw, S(&v, 480), 0);
+            if (cw == bg_title.w && S(&v, 480) == bg_title.h && v.ox >= 0 && v.oy >= 0 && v.ox + cw <= pic.w &&
+                v.oy + bg_title.h <= pic.h) { /* (the HD loop at its own size: copied, 30 times a second) */
+                for (int y = 0; y < bg_title.h; y++)
+                    memcpy(pic.px + ((size_t)(v.oy + y) * pic.w + v.ox) * 3, bg_title.px + (size_t)y * bg_title.w * 3,
+                           (size_t)bg_title.w * 3);
+            } else {
+                draw_image(&pic, &bg_title, 0, 0, (float)bg_title.w, (float)bg_title.h, v.ox, v.oy, cw, S(&v, 480), 0);
+            }
         }
     }
     memcpy(c->px, pic.px, (size_t)c->w * c->h * 3);
@@ -12627,15 +12688,27 @@ static int title_run(void)
             break;
         if (ticks++ / 2 != hair_frame) { /* a new hair frame every other VBlank */
             hair_frame = (ticks - 1) / 2;
+            title_loop_step(); /* (the HD loop's next frame too) */
             dirty = 1;
         }
         PsyzSize size = menu_canvas_size(); /* (at most 2560 x 1440: the GPU scales it up to a 4K screen) */
+        if (title_loop && size.h > bg_title.h) { /* the HD loop: the canvas at its height (copied, not scaled, each
+                                                  * frame; the GPU scales it to the screen) */
+            size.w = (int)((double)size.w * bg_title.h / size.h + 0.5);
+            size.h = bg_title.h;
+        }
         if (size.w > 0 && size.h > 0 && (dirty || size.w != canvas.w || size.h != canvas.h) &&
             image_resize(&canvas, size.w, size.h)) {
             uint64_t t0 = SDL_GetTicksNS();
             compose_title(&canvas, sel, hair_frame);
             uint64_t t1 = SDL_GetTicksNS();
             Psyz_VideoSetDisplayRGB24(canvas.px, canvas.w, canvas.h);
+            static int title_shot;
+            if (getenv("TM2PC_PAGE_SHOT") && ticks % 20 == 1) { /* tests: the title's looks (the newest 8) */
+                char path[512];
+                snprintf(path, sizeof path, "%s/title_%d.bmp", getenv("TM2PC_PAGE_SHOT"), title_shot++ % 8);
+                image_save_bmp(&canvas, path);
+            }
             if (getenv("TM2PC_MENU_TIMING")) /* tests: what a title frame costs (composed, handed over) */
                 fprintf(stderr, "title: %dx%d composed in %.1f ms, shown in %.1f ms\n", canvas.w, canvas.h, (t1 - t0) / 1e6,
                         (SDL_GetTicksNS() - t1) / 1e6);

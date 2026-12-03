@@ -6,6 +6,7 @@ STR's pictures (its sound, timing and skip stay the disc's). Made for the intro,
     python -I tools/art/intro_hd.py upscale --work WORK --comfy http://127.0.0.1:8188 --comfy-dir COMFY_DATA
     python -I tools/art/intro_hd.py interp --work WORK --comfy ... --comfy-dir COMFY_DATA [--cuts 72]
     python -I tools/art/intro_hd.py encode --work WORK --out "<game>/ui/movies/TM2IN.mpg" [--title-from 72 --title-loop DIR]
+    python -I tools/art/intro_hd.py title --title-loop DIR --out "<game>/ui/movies/TITLE.mpg"
 
 raw: the movie's raw sectors (WORK/movie.raw), and its frames as PPM (WORK/src/f_NNNN.ppm) by strdump
   (tools/art/strdump.c, built here with cc and the runtime's MDEC decoder).
@@ -18,6 +19,8 @@ interp: RIFE 4.26 (ComfyUI's FrameInterpolate, Comfy-Org/Frame-Interpolation's r
 encode: WORK/hd as MPEG-1 at 60 frames a second, no sound (pl_mpeg plays it; the sound is the disc's XA). With
   --title-from N, the frames from N on (TM2IN's: the title picture over black) are taken from the animated title's
   frames (tools/art/title_anim.py, 30 a second), the copyright line left out, so the intro meets the title screen.
+title: the animated title's frames as the title screen's loop (src/ui/options.c plays it, 30 a second, round and
+  round): MPEG-1 at 1280 x 960.
 
 Needs Pillow and ffmpeg. The output is made from the player's own disc: game content, never committed or published.
 """
@@ -173,6 +176,15 @@ def cmd_encode(a):
     print(f"{len(frames)} frames -> {a.out}")
 
 
+def cmd_title(a):
+    frames = sorted(Path(a.title_loop).glob("frame_*.png"))
+    Path(a.out).parent.mkdir(parents=True, exist_ok=True)
+    subprocess.run(["ffmpeg", "-loglevel", "error", "-y", "-framerate", "30", "-i",
+                    str(Path(a.title_loop) / "frame_%04d.png"), "-vf", f"scale={W}:{H}:flags=lanczos", "-c:v",
+                    "mpeg1video", "-q:v", "2", "-bf", "0", "-g", "30", "-an", "-f", "mpeg", a.out], check=True)
+    print(f"{len(frames)} frames -> {a.out}")
+
+
 def main():
     ap = argparse.ArgumentParser()
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -195,8 +207,11 @@ def main():
     p.add_argument("--out", required=True)
     p.add_argument("--title-from", type=int, default=None)
     p.add_argument("--title-loop")
+    p = sub.add_parser("title")
+    p.add_argument("--title-loop", required=True)
+    p.add_argument("--out", required=True)
     a = ap.parse_args()
-    {"raw": cmd_raw, "upscale": cmd_upscale, "interp": cmd_interp, "encode": cmd_encode}[a.cmd](a)
+    {"raw": cmd_raw, "upscale": cmd_upscale, "interp": cmd_interp, "encode": cmd_encode, "title": cmd_title}[a.cmd](a)
 
 
 if __name__ == "__main__":
