@@ -7,6 +7,8 @@ STR's pictures (its sound, timing and skip stay the disc's). Made for the intro,
     python -I tools/art/intro_hd.py interp --work WORK --comfy ... --comfy-dir COMFY_DATA [--cuts 72]
     python -I tools/art/intro_hd.py encode --work WORK --out "<game>/ui/movies/TM2IN.mpg" [--title-from 72 --title-loop DIR]
     python -I tools/art/intro_hd.py title --title-loop DIR --out "<game>/ui/movies/TITLE.mpg"
+    python -I tools/art/intro_hd.py movies "<disc>.cue" --work WORK --out "<game>/ui/movies" --comfy-dir COMFY_DATA \
+        [--only SWEET,INTRO]
 
 raw: the movie's raw sectors (WORK/movie.raw), and its frames as PPM (WORK/src/f_NNNN.ppm) by strdump
   (tools/art/strdump.c, built here with cc and the runtime's MDEC decoder).
@@ -19,6 +21,10 @@ interp: RIFE 4.26 (ComfyUI's FrameInterpolate, Comfy-Org/Frame-Interpolation's r
 encode: WORK/hd as MPEG-1 at 60 frames a second, no sound (pl_mpeg plays it; the sound is the disc's XA). With
   --title-from N, the frames from N on (TM2IN's: the title picture over black) are taken from the animated title's
   frames (tools/art/title_anim.py, 30 a second), the copyright line left out, so the intro meets the title screen.
+movies: every other movie on the disc (the endings, the intro, the logos: 320 x 240, 15 a second), one by one: its
+  frames with the blocks taken out, RealESRGAN x4 (1280 x 960), as MPEG-1 at 30 a second (each frame twice: MPEG-1
+  has no 15) in OUT/<NAME>.mpg. Its frames are deleted once it is made (a movie's are a few GB); one stopped goes on
+  from its last upscaled frame. Higher resolution only: no frames made in between.
 title: the animated title's frames as the title screen's loop (src/ui/options.c plays it, 30 a second, round and
   round): MPEG-1 at 1280 x 960.
 
@@ -176,6 +182,76 @@ def cmd_encode(a):
     print(f"{len(frames)} frames -> {a.out}")
 
 
+def upscale_dir(a, src, dst, tag):
+    """src's PNG frames x4 through ComfyUI into dst (u_NNNN.png), 24 at a time, the frames done skipped (a run stopped
+    goes on); ComfyUI's input and output copies deleted as each batch is taken (its disk is small)"""
+    inp, outd = Path(a.comfy_dir) / "input", Path(a.comfy_dir) / "output/movies_hd"
+    dst.mkdir(exist_ok=True)
+    todo = [p for p in sorted(src.glob("d_*.png")) if not (dst / f"u_{p.stem[2:]}.png").exists()]
+    t0 = time.time()
+    for s in range(0, len(todo), 24):
+        batch = todo[s:s + 24]
+        g = {"m": {"class_type": "UpscaleModelLoader", "inputs": {"model_name": a.model}, "_meta": {"title": "Model"}}}
+        for i, p in enumerate(batch):
+            n = f"mv_{tag}_{p.stem[2:]}.png"
+            shutil.copy(p, inp / n)
+            g[f"l{i}"] = {"class_type": "LoadImage", "inputs": {"image": n}, "_meta": {"title": n}}
+            g[f"u{i}"] = {"class_type": "ImageUpscaleWithModel", "inputs": {"upscale_model": ["m", 0],
+                          "image": [f"l{i}", 0]}, "_meta": {"title": "Upscale"}}
+            g[f"r{i}"] = {"class_type": "ImageScale", "inputs": {"image": [f"u{i}", 0], "upscale_method": "lanczos",
+                          "width": W, "height": H, "crop": "disabled"}, "_meta": {"title": "Resize"}}
+            g[f"s{i}"] = {"class_type": "SaveImage", "inputs": {"images": [f"r{i}", 0],
+                          "filename_prefix": f"movies_hd/{tag}_{p.stem[2:]}"}, "_meta": {"title": "Save"}}
+        run_graph(a.comfy, g)
+        for p in batch:
+            k = p.stem[2:]
+            got = sorted(outd.glob(f"{tag}_{k}_*.png"))
+            if not got:
+                sys.exit(f"{tag} frame {k}: ComfyUI saved nothing")
+            shutil.move(str(got[-1]), dst / f"u_{k}.png")
+            for q in got[:-1]:
+                q.unlink()
+            (inp / f"mv_{tag}_{k}.png").unlink()
+        done = s + len(batch)
+        el = time.time() - t0
+        print(f"  {tag}: {done} of {len(todo)} ({el / done:.2f} s a frame, {el / done * (len(todo) - done) / 60:.0f} "
+              f"min left)", flush=True)
+
+
+def cmd_movies(a):
+    with CdImage(a.disc) as cd:
+        names = [f.path.split("/")[-1].split(".")[0] for f in cd.files if f.path.startswith("/MOVIES/") and ".STR" in f.path]
+    names = [n for n in names if n != "TM2IN"]  # (the intro's road: its own steps, interp and encode)
+    if a.only:
+        names = [n for n in names if n in a.only.upper().split(",")]
+    out = Path(a.out)
+    out.mkdir(parents=True, exist_ok=True)
+    for name in names:
+        if (out / f"{name}.mpg").exists():
+            print(f"{name}: done before")
+            continue
+        work = Path(a.work) / name
+        print(f"{name}:", flush=True)
+        if not (work / "src").exists() or not any((work / "src").iterdir()):
+            cmd_raw(argparse.Namespace(disc=a.disc, movie=name, work=str(work)))
+        db = work / "deblock"
+        if not db.exists() or len(list(db.glob("d_*.png"))) < len(list((work / "src").glob("f_*.ppm"))):
+            db.mkdir(exist_ok=True)
+            # (frames named by their own numbers: strdump's are in order with none missing)
+            subprocess.run(["ffmpeg", "-loglevel", "error", "-y", "-framerate", str(SRC_FPS), "-start_number", "0",
+                            "-i", str(work / "src/f_%04d.ppm"), "-start_number", "0", "-vf",
+                            "spp=5:8,hqdn3d=1:1:3:3", str(db / "d_%04d.png")], check=True)
+        upscale_dir(a, db, work / "up", name)
+        tmp = out / f"{name}.mpg.part"
+        subprocess.run(["ffmpeg", "-loglevel", "error", "-y", "-framerate", str(SRC_FPS), "-i",
+                        str(work / "up/u_%04d.png"), "-r", "30", "-c:v", "mpeg1video", "-q:v", str(a.q), "-bf", "0",
+                        "-g", "30", "-an", "-f", "mpeg", str(tmp)], check=True)
+        tmp.rename(out / f"{name}.mpg")
+        print(f"{name}: {out / name}.mpg ({(out / f'{name}.mpg').stat().st_size / 1e6:.0f} MB)", flush=True)
+        if not a.keep:
+            shutil.rmtree(work)
+
+
 def cmd_title(a):
     frames = sorted(Path(a.title_loop).glob("frame_*.png"))
     Path(a.out).parent.mkdir(parents=True, exist_ok=True)
@@ -207,11 +283,22 @@ def main():
     p.add_argument("--out", required=True)
     p.add_argument("--title-from", type=int, default=None)
     p.add_argument("--title-loop")
+    p = sub.add_parser("movies")
+    p.add_argument("disc")
+    p.add_argument("--work", required=True)
+    p.add_argument("--out", required=True)
+    p.add_argument("--comfy", default="http://127.0.0.1:8188")
+    p.add_argument("--comfy-dir", required=True)
+    p.add_argument("--model", default="RealESRGAN_x4plus.pth")
+    p.add_argument("--only", help="these movies alone (SWEET,INTRO)")
+    p.add_argument("--q", type=int, default=3, help="MPEG-1 quality (2 best, larger files)")
+    p.add_argument("--keep", action="store_true", help="the frames kept once the movie is made")
     p = sub.add_parser("title")
     p.add_argument("--title-loop", required=True)
     p.add_argument("--out", required=True)
     a = ap.parse_args()
-    {"raw": cmd_raw, "upscale": cmd_upscale, "interp": cmd_interp, "encode": cmd_encode, "title": cmd_title}[a.cmd](a)
+    {"raw": cmd_raw, "upscale": cmd_upscale, "interp": cmd_interp, "encode": cmd_encode, "title": cmd_title,
+     "movies": cmd_movies}[a.cmd](a)
 
 
 if __name__ == "__main__":

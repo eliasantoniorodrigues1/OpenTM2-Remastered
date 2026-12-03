@@ -52,11 +52,13 @@ A tela de título (animada no jogo, com fogo e brasas) e a abertura, de perto:
   aumento de nitidez.
 - O HUD fica fora do pós-processamento e continua nítido.
 
-### Abertura e tela de título
+### Vídeos e tela de título
 - A abertura (a estrada até o logo) em 1280×960 e 60 FPS: os blocos de compressão do vídeo de 1996 removidos, ampliada
   por IA e com os quadros intermediários criados (RIFE). O som, o tempo e o botão de pular continuam os do disco.
 - A tela de título animada em HD: fogo vivo, brasas subindo e um brilho passando pelo logo cromado, em loop
   contínuo. A abertura termina nela.
+- Todos os outros vídeos do disco em 1280×960: os finais de cada personagem, a introdução da história e os logos. Os
+  blocos de compressão removidos e a imagem ampliada 4× por IA (RealESRGAN). O som e o tempo continuam os do disco.
 
 ### Desempenho
 - Roda travado nos 60 FPS do jogo (59,8) no Legion Go, com tudo isso ligado.
@@ -84,7 +86,7 @@ Sem os arquivos de HD o jogo roda normalmente, com as texturas do OpenTM2.
 | `TM2PC_POSTFX=0` | Desliga o pós-processamento (iluminação, névoa, cor) |
 | `TM2PC_HD_CARS=0` | Volta aos carros originais do PS1 |
 | `TM2PC_HD_TEXTURES=0` | Volta às texturas originais do PS1 |
-| `TM2PC_HD_MOVIES=0` | Volta à abertura e à tela de título originais |
+| `TM2PC_HD_MOVIES=0` | Volta aos vídeos e à tela de título originais |
 | `TM2PC_HD_TINT=1` | Diagnóstico: pinta de verde o que é desenhado em HD |
 | `TM2PC_FPS_LOG=1` | Mostra a taxa de quadros no log |
 
@@ -105,7 +107,9 @@ Os carros: `tools/art/dmd_dump.py` lê o modelo original de um carro e `tools/ar
 texturizado em `ui/cars/<CARRO>.hdm` + `.jpg`. Os detalhes de cada ferramenta estão no começo do seu arquivo.
 
 A abertura: `tools/art/intro_hd.py` (`raw`, `upscale`, `interp`, `encode`) gera `ui/movies/TM2IN.mpg`. A tela de título:
-`tools/art/title_anim.py` cria o loop e `intro_hd.py title` gera `ui/movies/TITLE.mpg`.
+`tools/art/title_anim.py` cria o loop e `intro_hd.py title` gera `ui/movies/TITLE.mpg`. Os outros vídeos:
+`intro_hd.py movies "<disco>.cue" --work WORK --out "<jogo>/ui/movies" --comfy-dir COMFY_DATA` (cerca de 1 s por
+quadro, umas 5 horas para os 17; parado, continua de onde estava).
 
 A Steam: `tools/art/steam_artwork.py make <jogo>` cria a capa, o banner, o logo e o ícone da biblioteca a partir da
 abertura e da tela de título em HD (em `<jogo>/steam_art/`). `steam_artwork.py install <jogo>`, no computador com a
