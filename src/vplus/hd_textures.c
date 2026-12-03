@@ -57,6 +57,8 @@ static int nslots, shown; /* (shown: the renderer has them) */
 static void load(void)
 {
     npics = 0;
+    const char *off = getenv("TM2PC_HD_TEXTURES"); /* (0: the PS1's textures: comparisons) */
+    if (off && !strcmp(off, "0")) return;
     static const char *const NAMES[2] = {"hd_upscaled.bin", "hd_arena.bin"};
     FILE *f = NULL;
     for (int k = 0; k < 2 && !f; k++) {

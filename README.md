@@ -12,6 +12,21 @@ dividida, widescreen, Vanilla Plus e mods.
 > Nenhum arquivo do jogo vem com este projeto. Você precisa do seu próprio disco de Twisted Metal 2 para PlayStation
 > (USA). As texturas e os modelos em HD são gerados no seu computador a partir do seu disco.
 
+## Antes e depois
+
+À esquerda o jogo do PlayStation (1996), à direita o remaster. Capturas no Lenovo Legion Go, com a mesma batalha
+roteirizada nas duas versões.
+
+![Los Angeles: as texturas repintadas e o carro novo](docs/images/compare/arena-la.jpg)
+![O pôr do sol do estádio](docs/images/compare/arena-sunset.jpg)
+![A ponte: pedras, folhagem e o muro em HD](docs/images/compare/arena-bridge.jpg)
+![Los Angeles: os prédios e a névoa de distância](docs/images/compare/arena-city.jpg)
+
+A tela de título (animada no jogo, com fogo e brasas) e a abertura, de perto:
+
+![A tela de título](docs/images/compare/title.jpg)
+![A abertura sem os blocos do vídeo de 1996](docs/images/compare/intro.jpg)
+
 ## O que o remaster muda
 
 ### Texturas das arenas em HD
@@ -68,6 +83,7 @@ Sem os arquivos de HD o jogo roda normalmente, com as texturas do OpenTM2.
 |---|---|
 | `TM2PC_POSTFX=0` | Desliga o pós-processamento (iluminação, névoa, cor) |
 | `TM2PC_HD_CARS=0` | Volta aos carros originais do PS1 |
+| `TM2PC_HD_TEXTURES=0` | Volta às texturas originais do PS1 |
 | `TM2PC_HD_MOVIES=0` | Volta à abertura e à tela de título originais |
 | `TM2PC_HD_TINT=1` | Diagnóstico: pinta de verde o que é desenhado em HD |
 | `TM2PC_FPS_LOG=1` | Mostra a taxa de quadros no log |
