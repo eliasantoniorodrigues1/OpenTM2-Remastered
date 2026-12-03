@@ -1,5 +1,5 @@
 diff --git a/psyz/include/psyz/video.h b/psyz/include/psyz/video.h
-index 366213e..1a5ddb0 100644
+index 366213e..59d7b3a 100644
 --- a/psyz/include/psyz/video.h
 +++ b/psyz/include/psyz/video.h
 @@ -322,8 +322,8 @@ int Psyz_VideoLoadImageHD(int x, int y, int w, int h, const unsigned char* rgb,
@@ -8,35 +8,37 @@ index 366213e..1a5ddb0 100644
   * (as in the primitive: y * 64 + x / 16) must match too; clut -1 is for a
 - * 16-bit page. 208 slots: 0-15 hold a picture up to 512x512, 16-207 up to
 - * 256x256.
-+ * 16-bit page. 400 slots: 0-15 hold a picture up to 1024x1024, 16-143 up to
-+ * 512x512, 144-399 up to 256x256 (psyz-37).
++ * 16-bit page. 424 slots: 0-7 hold a picture up to 1024x1024, 8-167 up to
++ * 512x512, 168-423 up to 256x256 (psyz-37).
   * Does nothing (and returns 0) with a renderer without it.
   */
  int Psyz_VideoSetTextureHD(int slot, int page_x, int page_y, int clut, int u0, int v0, int u1, int v1,
 diff --git a/psyz/src/platform/sdl3_gpu.c b/psyz/src/platform/sdl3_gpu.c
-index 5e1a8fb..1ef72b1 100644
+index 5e1a8fb..4d7c25e 100644
 --- a/psyz/src/platform/sdl3_gpu.c
 +++ b/psyz/src/platform/sdl3_gpu.c
-@@ -120,12 +120,15 @@ static SDL_GPUTexture* vram_render = NULL;
+@@ -120,12 +120,16 @@ static SDL_GPUTexture* vram_render = NULL;
  static SDL_GPUTexture* vram_sample = NULL;
  static SDL_GPUSampler* vram_sampler = NULL;
  // HD texture replacement (Psyz_VideoSetTextureHD): the pictures in an atlas,
 -// and the rectangles they replace (the fragment shader's HDBlock). Slots 0-15:
 -// cells of 1024 (the atlas's top left quarter); 16-207: cells of 512 (the rest): an 8192 atlas (OpenTM2-Remastered, psyz-34)
 -#define HD_SLOTS 208
+-#define HD_BIG 16
 +// and the rectangles they replace (the fragment shader's HDBlock). An 8192 atlas (OpenTM2-Remastered, psyz-34, 37):
-+// slots 0-15 cells of 1024 (its top left quarter), 16-143 of 512 (top right and bottom left), 144-399 of 256 (bottom
-+// right): an arena's every texture (up to 327) has one, its smallest (the explosions, the fire) too
-+#define HD_SLOTS 400
- #define HD_BIG 16
++// slots 0-7 cells of 1024 (the top half of its top left quarter), 8-167 of 512 (the rest of that quarter, the top
++// right and bottom left ones), 168-423 of 256 (the bottom right one): an arena's every texture (up to 327, 152 of them
++// bigger than 256) has one, its smallest (the explosions, the fire) too
++#define HD_SLOTS 424
++#define HD_BIG 8
  #define HD_CELL 1024
  #define HD_SMALL 512
-+#define HD_MID_END 144
++#define HD_MID_END 168
 +#define HD_TINY 256
  #define HD_ATLAS 8192
  static SDL_GPUTexture* hd_atlas = NULL;
  static SDL_GPUSampler* hd_sampler = NULL;
-@@ -147,11 +150,18 @@ static HdBlock hd_block;
+@@ -147,11 +151,18 @@ static HdBlock hd_block;
   *      use, bits 16-31 the clut;
   *   y: the texel rectangle u0, v0, u1 - 1, v1 - 1 (a byte each);
   *   z: its cell in the atlas, x | y << 16 (pixels); w: the picture's size, w | h << 16 */
@@ -56,7 +58,7 @@ index 5e1a8fb..1ef72b1 100644
  static Uint32 hd_px[HD_SLOTS][4]; // each slot's cell and picture size, in pixels
  static SDL_GPUTexture* scaled_vram_render = NULL;
  // Texture banks (Psyz_VideoBankLoadImage, the TM2 decomp's TEXTURE_BANKS.md 6.5): more VRAMs, for textures only.
-@@ -578,7 +588,7 @@ static bool CreateGpuResources(void) {
+@@ -578,7 +589,7 @@ static bool CreateGpuResources(void) {
      SDL_GPUShader* psx_vs =
          CreateShader(psx_vert, psx_vert_len, SDL_GPU_SHADERSTAGE_VERTEX, 0, 1);
      SDL_GPUShader* psx_fs = CreateShader(
@@ -65,7 +67,7 @@ index 5e1a8fb..1ef72b1 100644
      SDL_GPUShader* clear_vs = CreateShader(
          clear_vert, clear_vert_len, SDL_GPU_SHADERSTAGE_VERTEX, 0, 0);
      SDL_GPUShader* clear_fs = CreateShader(
-@@ -2563,19 +2573,29 @@ static void HdCount(void) {
+@@ -2563,19 +2574,29 @@ static void HdCount(void) {
      }
      hd_block.count[1] = pages;
      memcpy(hd_packed.count, hd_block.count, sizeof hd_packed.count);
@@ -105,7 +107,7 @@ index 5e1a8fb..1ef72b1 100644
  }
  
  // a slot's cell in the atlas
-@@ -2585,14 +2605,20 @@ static int HdCell(int slot, int* cx, int* cy) {
+@@ -2585,14 +2606,24 @@ static int HdCell(int slot, int* cx, int* cy) {
          *cy = (slot / 4) * HD_CELL;
          return HD_CELL;
      }
@@ -116,20 +118,26 @@ index 5e1a8fb..1ef72b1 100644
 +        return HD_TINY;
 +    }
      int s = slot - HD_BIG;
-     if (s < 64) { // the top right quarter: 8 x 8
+-    if (s < 64) { // the top right quarter: 8 x 8
++    if (s < 32) { // the bottom half of the top left quarter: 8 x 4
++        *cx = (s % 8) * HD_SMALL;
++        *cy = HD_ATLAS / 4 + (s / 8) * HD_SMALL;
++    } else if (s < 96) { // the top right quarter: 8 x 8
++        s -= 32;
          *cx = HD_ATLAS / 2 + (s % 8) * HD_SMALL;
          *cy = (s / 8) * HD_SMALL;
 -    } else { // the bottom half: 16 x 8
-+    } else { // the bottom left quarter: 8 x 8
-         s -= 64;
+-        s -= 64;
 -        *cx = (s % 16) * HD_SMALL;
 -        *cy = HD_ATLAS / 2 + (s / 16) * HD_SMALL;
++    } else { // the bottom left quarter: 8 x 8
++        s -= 96;
 +        *cx = (s % 8) * HD_SMALL;
 +        *cy = HD_ATLAS / 2 + (s / 8) * HD_SMALL;
      }
      return HD_SMALL;
  }
-@@ -2985,6 +3011,7 @@ void Draw_FlushBuffer(void) {
+@@ -2985,6 +3016,7 @@ void Draw_FlushBuffer(void) {
          {.texture = bank_tex, .sampler = vram_sampler}};
      SDL_BindGPUFragmentSamplers(pass, 0, sampler_binding, 3);
      SDL_PushGPUFragmentUniformData(cmd, 0, &hd_packed, sizeof(hd_packed));
@@ -138,7 +146,7 @@ index 5e1a8fb..1ef72b1 100644
          (float)draw_offset.x, (float)draw_offset.y, 0, 0};
      SDL_PushGPUVertexUniformData(cmd, 0, offset_ubo, sizeof(offset_ubo));
 diff --git a/psyz/src/platform/shaders/psx.frag.glsl b/psyz/src/platform/shaders/psx.frag.glsl
-index ab9e1ec..b4045f7 100644
+index ab9e1ec..34031c0 100644
 --- a/psyz/src/platform/shaders/psx.frag.glsl
 +++ b/psyz/src/platform/shaders/psx.frag.glsl
 @@ -16,18 +16,23 @@ layout(location = 12) flat in uvec4 uvBounds; // a precise polygon's texels (all
@@ -146,7 +154,7 @@ index ab9e1ec..b4045f7 100644
  
  layout(set = 2, binding = 0) uniform sampler2D texVram;
 -// HD texture replacement (Psyz_VideoSetTextureHD): up to 208 rectangles of
-+// HD texture replacement (Psyz_VideoSetTextureHD): up to 400 rectangles of
++// HD texture replacement (Psyz_VideoSetTextureHD): up to 424 rectangles of
  // texture pages are drawn from an RGBA atlas instead of VRAM
  layout(set = 2, binding = 1) uniform sampler2D texHD;
  // texture banks (Psyz_VideoBankLoadImage): more VRAMs for textures, layer = bank; only uploads write them

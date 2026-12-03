@@ -28,10 +28,10 @@ const char *ui_folder(void);
  * and repainted by AI models (tools/art/hd_upscale.py) at up to 8x (a cell holding 512x512 at most: PSY-Z patch 34),
  * version 2: each picture a JPEG (colors only: the PS1 texel keeps its see-through and semi-transparency). Thousands of
  * pictures, so only their index is read at start; a picture's pixels are read from the file when its arena is parsed
- * and freed at the next one. The renderer's slots 16-143 hold a picture up to 512, 144-399 up to 256 (PSY-Z patch 37):
+ * and freed at the next one. The renderer's slots 16-167 hold a picture up to 512, 168-423 up to 256 (PSY-Z patch 37):
  * the biggest pictures get the 512 cells, the rest the 256 ones (a small texture's, an explosion's, too); when the 512
  * cells are taken a bigger picture is halved into a 256 one. */
-enum { FIRST_SLOT = 16, MID_SLOTS = 128, SMALL_SLOTS = 256, SLOTS = MID_SLOTS + SMALL_SLOTS, MAX_PICS = 8192, CELL = 512,
+enum { FIRST_SLOT = 16, MID_SLOTS = 152, SMALL_SLOTS = 256, SLOTS = MID_SLOTS + SMALL_SLOTS, MAX_PICS = 8192, CELL = 512,
        SMALL_CELL = 256 };
 
 typedef struct { uint32_t crc; int w, h; long at; uint32_t jpeg; uint8_t *rgba; } Pic; /* (jpeg: its length, 0: RGBA) */
