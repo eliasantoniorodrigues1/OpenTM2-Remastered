@@ -1,106 +1,131 @@
-<p align="center">
-  <a href="https://youtu.be/QdJrzCkjSc8"><img src="https://img.youtube.com/vi/QdJrzCkjSc8/maxresdefault.jpg" alt="OpenTM2 release trailer" width="640"></a><br>
-</p>
-<h3 align="center"><a href="https://discord.gg/SNBEBt9geQ">💬 Join the Discord</a></h3>
-<p align="center">
-  <a href="https://youtu.be/QdJrzCkjSc8">▶ Watch the release trailer</a> · <a href="https://opentm2.pages.dev">Website: opentm2.pages.dev</a>
-</p>
+# Twisted Metal 2 Remastered
 
-<p align="center"><a href="https://recomplauncher.com"><picture><source media="(prefers-color-scheme: dark)" srcset="https://recomplauncher.com/assets/press/launcher/badge-light.svg"><img alt="Get it on RecompLauncher" src="https://recomplauncher.com/assets/press/launcher/badge-dark.svg" height="48"></picture></a></p>
+Esse projeto de remaster é focado nos **saudosistas que querem jogar o jogo clássico do PlayStation 1, mas com um
+gráfico melhorado**. A jogabilidade, as fases, os personagens, as armas e a física continuam exatamente como no
+Twisted Metal 2 de 1996. O que muda é a imagem: texturas redesenhadas em alta resolução, carros com modelos 3D novos,
+iluminação moderna e telas em HD.
 
-A PC port of **Twisted Metal 2** (PlayStation, 1996) for Windows. The game's own code is recompiled from your copy of
-the game and runs on a native PC runtime, with online play, split-screen and many optional improvements.
+O remaster é um fork do [OpenTM2](https://github.com/Tokatta007/OpenTM2), o port para PC que recompila o código
+original do jogo a partir do seu próprio disco. Por isso tudo o que o OpenTM2 oferece continua aqui: online, tela
+dividida, widescreen, Vanilla Plus e mods.
 
-OpenTM2 includes no game files. You need your own copy of Twisted Metal 2 for the PlayStation (USA).
+> Nenhum arquivo do jogo vem com este projeto. Você precisa do seu próprio disco de Twisted Metal 2 para PlayStation
+> (USA). As texturas e os modelos em HD são gerados no seu computador a partir do seu disco.
 
-## Features
+## O que o remaster muda
 
-- Online play over the internet or LAN with rollback netcode, a server browser, friends and playlists.
-- Up to four players in split-screen, and up to 16 cars in a match.
-- Challenge Matches with custom game types (Deathmatch, Juggernaut, Gun Game, Hunted, King of the Hill, teams),
-  custom and versus tournaments, and Survival.
-- Widescreen, high resolutions and a customizable HUD.
-- **Vanilla Plus:** fixes and improvements to the original game, each one switchable
-  ([docs/VANILLA_PLUS.md](docs/VANILLA_PLUS.md)). The original preset plays as the PlayStation game does.
-- **[Balance Changes](BALANCE_CHANGES.md):** every change to weapons and characters, update by update. Always on
-  online, so everyone plays by the same rules.
-- Mods: new arenas, characters and skins. The guides are in the game's `mods` folder and in [assets/mods](assets/mods)
-  (start with [README.txt](assets/mods/README.txt)); [docs/MODDING.md](docs/MODDING.md) has the design notes.
+### Texturas das arenas em HD
+- Todas as texturas de todas as arenas foram ampliadas 4× por IA (4x-UltraSharp) e depois **repintadas** (Z-Image
+  Turbo, img2img com uma descrição de cada textura feita pelo Qwen2.5-VL). O resultado tem detalhe novo, mas mantém o
+  mesmo desenho e as mesmas cores do original.
+- Um atlas de 8192×8192 na placa de vídeo com 424 espaços (1024, 512 e 256 pixels). Cabe cada textura de uma arena
+  sem precisar reduzir nenhuma.
+- Explosões, fogo, fumaça, o anel de gelo e os mísseis também aparecem em HD.
+- Os recortes de sprites (fogo, explosões, grades) têm bordas suaves, sem os "degraus" de pixel do PS1.
+- A sombra dos carros é reconstruída suave a partir da original.
 
-## Playing
+### Carros com modelos 3D novos
+- O corpo de cada carro é desenhado como uma malha moderna com textura (gerada com TRELLIS e ajustada ao tamanho e à
+  posição do carro original), no lugar dos polígonos do PS1.
+- As rodas giram conforme a distância percorrida e as da frente viram nas curvas. Funciona também nos carros
+  especiais (o eixo único do Axel, as oito rodas do Minion, carros sem rodas).
+- O carro danificado mostra fuligem. A física e as colisões continuam as do jogo original: a mudança é só visual.
 
-1. Download the latest release from [Releases](https://github.com/Tokatta007/OpenTM2/releases) and unzip it anywhere.
-2. Start `OpenTM2.exe`. The first time, a setup window asks for your game discs:
-   - **The PlayStation disc (USA), needed:** a disc image as a `.cue` file with its `.bin` file(s). Extract the `.cue`
-     and all its `.bin` files into one folder, then choose the `.cue`.
-   - **The 1997 PC version, optional, but highly recommended:** its disc image (`.iso`, `.cue`/`.bin`, `.mdf`/`.mds` or `.img`/`.ccd`) or installed folder. With it, the menus and arena textures are
-     sharper.
-3. OpenTM2 makes its menu pictures from your discs (nothing made from them leaves your PC) and starts the game.
+### Iluminação e pós-processamento
+- A imagem é iluminada de novo a partir do buffer de profundidade: luz do céu e luz principal conforme a direção de
+  cada superfície, oclusão de ambiente, névoa de distância na cor do céu, correção de cor cinematográfica e um leve
+  aumento de nitidez.
+- O HUD fica fora do pós-processamento e continua nítido.
 
-New versions are offered when you start the game (`check = off` under `[update]` in `OpenTM2.ini` turns that off).
-With [RecompLauncher](https://recomplauncher.com), the launcher asks for your discs, runs the setup and installs the
-updates itself.
+### Telas e vídeos (em andamento)
+- Uma tela de título animada em HD (fogo vivo, brasas e brilho no logo cromado) para substituir a animação original.
+- A estrada da abertura refeita em alta resolução.
 
-## Building from source
+### Desempenho
+- Roda travado nos 60 FPS do jogo (59,8) no Legion Go, com tudo isso ligado.
 
-You need Windows, CMake, Ninja, Python 3, and an llvm-mingw clang. Clone with the submodules:
+## Plataformas
 
-```sh
-git clone --recurse-submodules https://github.com/Tokatta007/OpenTM2.git
-```
+- **Windows**, como o OpenTM2.
+- **Linux e SteamOS** (testado no Lenovo Legion Go). O projeto também compila em Linux e lê imagens de disco `.pbp`.
 
-**The recompiled build** (from the retail executable): put your own `SCUS_943.06` from the PlayStation disc at
-`references/TM2-Decomp/bin/SCUS_94306R.EXE`, then:
+## Como jogar
 
-```sh
-cmake -S . -B build/port -G Ninja -DCMAKE_C_COMPILER=<llvm-mingw clang>
-cmake --build build/port
-```
+1. Compile o projeto (veja "Compilando" abaixo).
+2. Na primeira vez, a janela de configuração pede seus discos:
+   - **O disco do PlayStation (USA), obrigatório:** uma imagem `.cue` com seus `.bin` (ou `.pbp`).
+   - **A versão de PC de 1997, opcional:** deixa os menus mais nítidos.
+3. Gere as texturas e os carros em HD a partir do seu disco com as ferramentas em `tools/art/` (veja a seção abaixo)
+   e coloque-os na pasta `ui/` do jogo.
 
-**The release build (hybrid):** the game's code comes from the
-[TM2 decompilation](https://github.com/Tokatta007/TM2-Decomp)'s source with OpenTM2's changes in C (`decomp/`). Set up
-and build the decomp first (its README: the game files and its toolchain), then:
+Sem os arquivos de HD o jogo roda normalmente, com as texturas do OpenTM2.
 
-```bat
-python tools/decomp/wc.py sync
-python tools/decomp/wc.py build
-set OUT=%CD%/build/decomp-wc/out
-cmake -S . -B build/port -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo -DCMAKE_C_COMPILER=<llvm-mingw clang> ^
-  -DTM2_EXE=%OUT%/TM2_SOURCE_PORT.EXE -DTM2_ADDRMAP=%OUT%/TM2_SOURCE_PORT/addrmap.tsv ^
-  -DTM2_INVENTORY=%OUT%/TM2_SOURCE_PORT/recomp_inventory.json -DTM2_PORT_JSON=%OUT%/TM2_SOURCE_PORT.json
-cmake --build build/port
-```
+### Ligar e desligar
 
-Details: [docs/RUNTIME.md](docs/RUNTIME.md) (the runtime), [docs/HYBRID.md](docs/HYBRID.md) (the hybrid build),
-[docs/RELEASE.md](docs/RELEASE.md) (releases and the updater).
-
-## Layout
-
-| Path | Contents |
+| Variável | Efeito |
 |---|---|
-| `src/` | The PC runtime, menus, netcode, Vanilla Plus and the game's settings |
-| `tools/recomp/` | The recompiler (MIPS to C) and its tools |
-| `decomp/` | OpenTM2's changes to the decomp's C, for the hybrid build |
-| `references/TM2-Decomp/` | The [TM2 decompilation](https://github.com/Tokatta007/TM2-Decomp) (submodule) |
-| `third_party/` | PSY-Z (with our patches in `third_party/patches/`), Opus, and single-file libraries |
-| `assets/` | Fonts, mode symbols and the mod templates |
-| `tools/` | Asset, test, network-simulation and master-server tools |
-| `docs/` | Design documents |
+| `TM2PC_POSTFX=0` | Desliga o pós-processamento (iluminação, névoa, cor) |
+| `TM2PC_HD_CARS=0` | Volta aos carros originais do PS1 |
+| `TM2PC_HD_TINT=1` | Diagnóstico: pinta de verde o que é desenhado em HD |
+| `TM2PC_FPS_LOG=1` | Mostra a taxa de quadros no log |
 
-## Related projects
+## Gerando o conteúdo em HD
 
-- [TM2-Decomp](https://github.com/Tokatta007/TM2-Decomp): the Twisted Metal 2 decompilation OpenTM2 builds on.
-- [Rogue Trip: Vacation 2012 partial decompilation](https://github.com/Tokatta007/Rogue-Trip-Vacation-2012-Decomp):
-  the same engine family.
+Precisa de Python 3 com Pillow e de um [ComfyUI](https://github.com/comfyanonymous/ComfyUI) com os modelos
+4x-UltraSharp e Z-Image Turbo.
 
-## Credits
+```sh
+python -I tools/art/hd_upscale.py extract "<disco>.cue" --work WORK
+python -I tools/art/hd_upscale.py upscale --work WORK --comfy http://127.0.0.1:8188 --comfy-dir COMFY_DATA
+python -I tools/art/hd_upscale.py caption --work WORK
+python -I tools/art/hd_upscale.py reimagine --work WORK --comfy http://127.0.0.1:8188 --comfy-dir COMFY_DATA
+python -I tools/art/hd_upscale.py pack --work WORK --out "<jogo>/ui/hd_upscaled.bin"
+```
 
-- Team colors: every car's paint marked by hand by Gibbers.
+Os carros: `tools/art/dmd_dump.py` lê o modelo original de um carro e `tools/art/car_hd_mesh.py` transforma um `.glb`
+texturizado em `ui/cars/<CARRO>.hdm` + `.jpg`. Os detalhes de cada ferramenta estão no começo do seu arquivo.
 
-## License
+O que é gerado vem do seu disco: é conteúdo do jogo e não deve ser publicado.
 
-OpenTM2's own code is under the MIT License ([LICENSE](LICENSE)). Twisted Metal 2, its code and content are © their
-respective owners; no game files are included and no license to the game is granted. Third-party code keeps its own
-license. The menu lettering (`assets/fonts/flexure.atlas`) is used by permission of T26: it isn't covered by the MIT
-License, may be used only in OpenTM2 and its derivatives, and no Flexure font file may be added
-([its notice](assets/fonts/Flexure-NOTICE.txt)).
+## Compilando
+
+O mesmo processo do OpenTM2: CMake, Ninja, Python 3 e um clang llvm-mingw. Clone com os submódulos:
+
+```sh
+git clone --recurse-submodules https://github.com/eliasantoniorodrigues1/OpenTM2-Remastered.git
+```
+
+Coloque o seu `SCUS_943.06` do disco do PlayStation em `references/TM2-Decomp/bin/SCUS_94306R.EXE` e:
+
+```sh
+cmake -S . -B build/port -G Ninja -DCMAKE_C_COMPILER=<clang do llvm-mingw>
+cmake --build build/port
+```
+
+A compilação híbrida (a partir do código da decompilação) e os detalhes do runtime estão em
+[docs/HYBRID.md](docs/HYBRID.md) e [docs/RUNTIME.md](docs/RUNTIME.md).
+
+## Herdado do OpenTM2
+
+- Online pela internet ou LAN com rollback netcode, navegador de servidores, amigos e playlists.
+- Até quatro jogadores em tela dividida e até 16 carros por partida.
+- Challenge Matches com modos personalizados, torneios e Survival.
+- Widescreen, altas resoluções e HUD personalizável.
+- **Vanilla Plus:** correções e melhorias opcionais ([docs/VANILLA_PLUS.md](docs/VANILLA_PLUS.md)).
+- **[Balance Changes](BALANCE_CHANGES.md)** e mods: arenas, personagens e skins novos
+  ([docs/MODDING.md](docs/MODDING.md)).
+
+## Créditos
+
+- [OpenTM2](https://github.com/Tokatta007/OpenTM2) e a [decompilação do TM2](https://github.com/Tokatta007/TM2-Decomp),
+  de Tokatta007 e colaboradores: a base de todo este projeto.
+- Cores das equipes: a pintura de cada carro marcada à mão por Gibbers.
+- Modelos de IA usados nas ferramentas: 4x-UltraSharp, Z-Image Turbo, Qwen2.5-VL, TRELLIS.
+
+## Licença
+
+O código do OpenTM2 e deste remaster está sob a licença MIT ([LICENSE](LICENSE)). Twisted Metal 2, seu código e seu
+conteúdo pertencem aos seus respectivos donos; nenhum arquivo do jogo está incluído e nenhuma licença do jogo é
+concedida. Código de terceiros mantém sua própria licença. A fonte dos menus (`assets/fonts/flexure.atlas`) é usada
+com permissão da T26: não está coberta pela licença MIT, só pode ser usada no OpenTM2 e em seus derivados, e nenhum
+arquivo da fonte Flexure pode ser adicionado ([o aviso](assets/fonts/Flexure-NOTICE.txt)).
