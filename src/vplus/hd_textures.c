@@ -49,6 +49,7 @@ typedef struct {
     const Pic *pic;
     uint8_t *own; int ow, oh;    /* (a picture halved to fit its cell: its own pixels) */
     int at;                      /* its renderer slot */
+    int smooth;                  /* (SMOOTH's entry + 1: remade from VRAM when written there) */
 } Slot;
 static Slot slots[SLOTS];
 static int nslots, shown; /* (shown: the renderer has them) */
@@ -110,6 +111,13 @@ static uint32_t vram_crc(int x, int y, int w, int h)
     return hd_crc32((const uint8_t *)buf, (size_t)w * h * 2);
 }
 
+static void show_one(int i)
+{
+    const Slot *s = &slots[i];
+    Psyz_VideoSetTextureColorsHD(s->at, s->page_x, s->page_y, s->clut, s->u0, s->v0, s->u1, s->v1,
+                                 s->own ? s->own : s->pic->rgba, s->own ? s->ow : s->pic->w, s->own ? s->oh : s->pic->h);
+}
+
 static void show(int on) /* the slots to the renderer, or away */
 {
     for (int i = 0; i < nslots; i++) {
@@ -137,6 +145,8 @@ static int by_area(const void *a, const void *b) /* the biggest texture first */
     int ax = (x->u1 - x->u0) * (x->v1 - x->v0), ay = (y->u1 - y->u0) * (y->v1 - y->v0);
     return ay - ax;
 }
+
+static void smooth_add(int *small);
 
 /* each TIM of the arena's pack (TXSP: magic, version, result, count, keys, then each entry's size and TIM) */
 void hdtex_arena_parsed(uint32_t buf)
@@ -216,9 +226,84 @@ void hdtex_arena_parsed(uint32_t buf)
         }
         slots[nslots++] = c;
     }
+    smooth_add(&small);
     if (nslots && settings_video.textures == 0) show(1);
     if (pics_ai || getenv("TM2PC_HD_DEBUG"))
         fprintf(stderr, "hd textures: %d of the arena's sharper (%d found, %d slots, %d halved)\n", nslots, ncand, SLOTS, halved);
+}
+
+/* (OpenTM2-Remastered) Textures outside the arena packs (the shared page at 960,256, loaded with the HUD): no picture
+ * for them in the file, so their PS1 texels are upscaled here, smoothly (bilinear, then a box blur of the scale): soft
+ * ones (a shadow) lose their steps and dithering. Checked and dropped as the others when VRAM changes there. */
+static const struct { int page_x, page_y, u0, v0, u1, v1, cx, cy; } SMOOTH[] = {
+    {960, 256, 128, 160, 192, 192, 960, 166}, /* the cars' shadow (4-bit, drawn subtractive) */
+};
+enum { SMOOTH_SCALE = 4 };
+
+/* SMOOTH[k]'s picture from VRAM as it is (into s: its pixels, their CRCs); 0 when it cannot */
+static int smooth_build(size_t k, Slot *s)
+{
+    static uint16_t idx[64 * 256], pal[16];
+    {
+        int tw = SMOOTH[k].u1 - SMOOTH[k].u0, th = SMOOTH[k].v1 - SMOOTH[k].v0, w16 = tw / 4;
+        int x = SMOOTH[k].page_x + SMOOTH[k].u0 / 4, y = SMOOTH[k].page_y + SMOOTH[k].v0;
+        int W = tw * SMOOTH_SCALE, H = th * SMOOTH_SCALE;
+        if (!gpu_backend || !gpu_backend->download || w16 * th > 64 * 256 || W > SMALL_CELL || H > SMALL_CELL) return 0;
+        gpu_backend->download(x, y, w16, th, idx);
+        gpu_backend->download(SMOOTH[k].cx, SMOOTH[k].cy, 16, 1, pal);
+        float *rgb = malloc(sizeof(float) * 3 * tw * th), *up = malloc(sizeof(float) * 3 * W * H);
+        uint8_t *out = malloc((size_t)W * H * 4);
+        if (!rgb || !up || !out) { free(rgb); free(up); free(out); return 0; }
+        for (int j = 0; j < th; j++)
+            for (int i = 0; i < tw; i++) {
+                uint16_t c = pal[idx[j * w16 + i / 4] >> (4 * (i & 3)) & 15];
+                for (int ch = 0; ch < 3; ch++) rgb[(j * tw + i) * 3 + ch] = (float)(c >> (5 * ch) & 31) * (255.0f / 31.0f);
+            }
+        for (int Y = 0; Y < H; Y++) /* (bilinear between texel middles) */
+            for (int X = 0; X < W; X++) {
+                float fx = (X + 0.5f) / SMOOTH_SCALE - 0.5f, fy = (Y + 0.5f) / SMOOTH_SCALE - 0.5f;
+                int i0 = fx < 0 ? 0 : (int)fx, j0 = fy < 0 ? 0 : (int)fy, i1 = i0 + 1 < tw ? i0 + 1 : tw - 1, j1 = j0 + 1 < th ? j0 + 1 : th - 1;
+                float ax = fx - i0, ay = fy - j0;
+                if (ax < 0) ax = 0; if (ay < 0) ay = 0; if (ax > 1) ax = 1; if (ay > 1) ay = 1;
+                for (int ch = 0; ch < 3; ch++)
+                    up[(Y * W + X) * 3 + ch] = (rgb[(j0 * tw + i0) * 3 + ch] * (1 - ax) + rgb[(j0 * tw + i1) * 3 + ch] * ax) * (1 - ay) +
+                                               (rgb[(j1 * tw + i0) * 3 + ch] * (1 - ax) + rgb[(j1 * tw + i1) * 3 + ch] * ax) * ay;
+            }
+        int r = SMOOTH_SCALE; /* (a box blur of the scale's size: the dithering gone) */
+        for (int Y = 0; Y < H; Y++)
+            for (int X = 0; X < W; X++) {
+                float acc[3] = {0, 0, 0};
+                int n = 0;
+                for (int dy = -r; dy <= r; dy++)
+                    for (int dx = -r; dx <= r; dx++) {
+                        int xx = X + dx, yy = Y + dy;
+                        if (xx < 0 || yy < 0 || xx >= W || yy >= H) continue;
+                        for (int ch = 0; ch < 3; ch++) acc[ch] += up[(yy * W + xx) * 3 + ch];
+                        n++;
+                    }
+                for (int ch = 0; ch < 3; ch++) out[(Y * W + X) * 4 + ch] = (uint8_t)(acc[ch] / n + 0.5f);
+                out[(Y * W + X) * 4 + 3] = 255;
+            }
+        free(rgb);
+        free(up);
+        free(s->own);
+        s->on = 1, s->x = x, s->y = y, s->w16 = w16, s->h = th, s->cx = SMOOTH[k].cx, s->cy = SMOOTH[k].cy, s->cw = 16, s->ch = 1;
+        s->pix_crc = vram_crc(x, y, w16, th), s->clut_crc = vram_crc(SMOOTH[k].cx, SMOOTH[k].cy, 16, 1);
+        s->page_x = SMOOTH[k].page_x, s->page_y = SMOOTH[k].page_y, s->clut = SMOOTH[k].cy * 64 + SMOOTH[k].cx / 16;
+        s->u0 = SMOOTH[k].u0, s->v0 = SMOOTH[k].v0, s->u1 = SMOOTH[k].u1, s->v1 = SMOOTH[k].v1;
+        s->pic = NULL, s->own = out, s->ow = W, s->oh = H, s->smooth = (int)k + 1;
+        return 1;
+    }
+}
+
+static void smooth_add(int *small)
+{
+    for (size_t k = 0; k < sizeof SMOOTH / sizeof SMOOTH[0] && *small < SMALL_SLOTS && nslots < SLOTS; k++) {
+        Slot s = {0};
+        if (!smooth_build(k, &s)) continue;
+        s.at = FIRST_SLOT + MID_SLOTS + (*small)++;
+        slots[nslots++] = s;
+    }
 }
 
 static int overlaps(int ax, int ay, int aw, int ah, int bx, int by, int bw, int bh)
@@ -231,9 +316,19 @@ void hdtex_vram_written(int x, int y, int w, int h)
 {
     for (int i = 0; i < nslots; i++) {
         Slot *s = &slots[i];
-        if (!s->on) continue;
+        if (!s->on && !s->smooth) continue;
         int hit = overlaps(x, y, w, h, s->x, s->y, s->w16, s->h), hitc = s->cw && overlaps(x, y, w, h, s->cx, s->cy, s->cw, s->ch);
         if (!hit && !hitc) continue;
+        if (s->smooth) { /* (made from VRAM: made again from what is there now, when it changed) */
+            if (vram_crc(s->x, s->y, s->w16, s->h) == s->pix_crc && vram_crc(s->cx, s->cy, s->cw, s->ch) == s->clut_crc) continue;
+            int at = s->at;
+            if (smooth_build((size_t)s->smooth - 1, s)) {
+                s->at = at;
+                if (shown) show_one(i);
+                if (getenv("TM2PC_HD_DEBUG")) fprintf(stderr, "hd textures: the one at %d,%d written over: made again\n", s->x, s->y);
+            }
+            continue;
+        }
         if ((hit && vram_crc(s->x, s->y, s->w16, s->h) != s->pix_crc) || (hitc && vram_crc(s->cx, s->cy, s->cw, s->ch) != s->clut_crc)) {
             s->on = 0;
             if (shown) Psyz_VideoClearTextureHD(s->at);
