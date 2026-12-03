@@ -107,6 +107,8 @@ extern int settings_ping_assist;    /* [network] high_ping_assist: auto 1, off 0
 extern int settings_mod_download_mb; /* [network] mod_download_limit: the most a server's mods may download, MB (0: no limit) */
 /* [update]: the check at start (on / off) and where it asks: a GitHub Releases "latest" answer (runtime/update.h; the
  * releases' repository is the user's to make public) */
-#define UPDATE_URL_DEFAULT "https://api.github.com/repos/Tokatta007/OpenTM2/releases/latest"
+/* (OpenTM2-Remastered) the remaster's own releases: OpenTM2's would replace the remaster with OpenTM2 */
+#define UPDATE_URL_DEFAULT "https://api.github.com/repos/eliasantoniorodrigues1/OpenTM2-Remastered/releases/latest"
+#define UPDATE_URL_UPSTREAM "https://api.github.com/repos/Tokatta007/OpenTM2/releases/latest"
 extern int settings_update_check;
 extern char settings_update_url[512];

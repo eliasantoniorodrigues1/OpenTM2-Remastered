@@ -362,7 +362,9 @@ char settings_update_url[512] = UPDATE_URL_DEFAULT;
 static void update_key(const char *key, const char *val)
 {
     if (!strcmp(key, "check")) settings_update_check = strcmp(val, "off") != 0;
-    if (!strcmp(key, "url")) snprintf(settings_update_url, sizeof settings_update_url, "%s", *val ? val : UPDATE_URL_DEFAULT);
+    if (!strcmp(key, "url")) /* (an ini saved with OpenTM2's address, the default before: the remaster's) */
+        snprintf(settings_update_url, sizeof settings_update_url, "%s",
+                 *val && strcmp(val, UPDATE_URL_UPSTREAM) ? val : UPDATE_URL_DEFAULT);
 }
 static void update_write(FILE *f)
 {

@@ -2,7 +2,7 @@
   "$schema": "https://recomplauncher.com/schema/recomplauncher.json",
   "format": 1,
   "name": "OpenTM2",
-  "repo": "Tokatta007/OpenTM2",
+  "repo": "eliasantoniorodrigues1/OpenTM2-Remastered",
   "game": {
     "kind": "iso",
     "label": "Your Twisted Metal 2 PlayStation disc (USA, SCUS-94306): its .cue file, with all its .bin files beside it.",
