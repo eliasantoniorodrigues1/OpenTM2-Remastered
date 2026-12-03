@@ -91,6 +91,13 @@ texturizado em `ui/cars/<CARRO>.hdm` + `.jpg`. Os detalhes de cada ferramenta es
 A abertura: `tools/art/intro_hd.py` (`raw`, `upscale`, `interp`, `encode`) gera `ui/movies/TM2IN.mpg`. A tela de título:
 `tools/art/title_anim.py` cria o loop e `intro_hd.py title` gera `ui/movies/TITLE.mpg`.
 
+A Steam: `tools/art/steam_artwork.py make <jogo>` cria a capa, o banner, o logo e o ícone da biblioteca a partir da
+abertura e da tela de título em HD (em `<jogo>/steam_art/`). `steam_artwork.py install <jogo>`, no computador com a
+Steam, coloca essas imagens no atalho do jogo (adicionado como "jogo não Steam"). Com a Steam fechada, também troca o
+ícone e o nome do atalho para "Twisted Metal 2 Remastered".
+
+O ícone do executável é desenhado do zero por `tools/art/make_icon.py` (sem arte do jogo) e já vem no build.
+
 O que é gerado vem do seu disco: é conteúdo do jogo e não deve ser publicado.
 
 ## Compilando
