@@ -28,8 +28,11 @@ const char *ui_folder(void);
  * and repainted by AI models (tools/art/hd_upscale.py) at up to 8x (a cell holding 512x512 at most: PSY-Z patch 34),
  * version 2: each picture a JPEG (colors only: the PS1 texel keeps its see-through and semi-transparency). Thousands of
  * pictures, so only their index is read at start; a picture's pixels are read from the file when its arena is parsed
- * and freed at the next one. An arena with more textures than slots gets its biggest ones sharper. */
-enum { FIRST_SLOT = 16, SLOTS = 192, MAX_PICS = 8192, CELL = 512 };
+ * and freed at the next one. The renderer's slots 16-143 hold a picture up to 512, 144-399 up to 256 (PSY-Z patch 37):
+ * the biggest pictures get the 512 cells, the rest the 256 ones (a small texture's, an explosion's, too); when the 512
+ * cells are taken a bigger picture is halved into a 256 one. */
+enum { FIRST_SLOT = 16, MID_SLOTS = 128, SMALL_SLOTS = 256, SLOTS = MID_SLOTS + SMALL_SLOTS, MAX_PICS = 8192, CELL = 512,
+       SMALL_CELL = 256 };
 
 typedef struct { uint32_t crc; int w, h; long at; uint32_t jpeg; uint8_t *rgba; } Pic; /* (jpeg: its length, 0: RGBA) */
 static Pic pics[MAX_PICS];
@@ -44,6 +47,8 @@ typedef struct {
     uint32_t pix_crc, clut_crc;  /* their VRAM contents */
     int page_x, page_y, clut, u0, v0, u1, v1;
     const Pic *pic;
+    uint8_t *own; int ow, oh;    /* (a picture halved to fit its cell: its own pixels) */
+    int at;                      /* its renderer slot */
 } Slot;
 static Slot slots[SLOTS];
 static int nslots, shown; /* (shown: the renderer has them) */
@@ -110,10 +115,10 @@ static void show(int on) /* the slots to the renderer, or away */
     for (int i = 0; i < nslots; i++) {
         const Slot *s = &slots[i];
         if (on && s->on)
-            Psyz_VideoSetTextureColorsHD(FIRST_SLOT + i, s->page_x, s->page_y, s->clut, s->u0, s->v0, s->u1, s->v1,
-                                         s->pic->rgba, s->pic->w, s->pic->h);
+            Psyz_VideoSetTextureColorsHD(s->at, s->page_x, s->page_y, s->clut, s->u0, s->v0, s->u1, s->v1,
+                                         s->own ? s->own : s->pic->rgba, s->own ? s->ow : s->pic->w, s->own ? s->oh : s->pic->h);
         else
-            Psyz_VideoClearTextureHD(FIRST_SLOT + i);
+            Psyz_VideoClearTextureHD(s->at);
     }
     shown = on;
 }
@@ -121,6 +126,7 @@ static void show(int on) /* the slots to the renderer, or away */
 static void clear_all(void)
 {
     if (shown) show(0);
+    for (int i = 0; i < nslots; i++) free(slots[i].own);
     nslots = 0;
     pics_free();
 }
@@ -178,11 +184,41 @@ void hdtex_arena_parsed(uint32_t buf)
                                v0, u0 + w16 * tpw, v0 + h, pic};
     }
     qsort(cand, (size_t)ncand, sizeof cand[0], by_area);
-    for (int i = 0; i < ncand && nslots < SLOTS; i++)
-        if (pic_read((Pic *)cand[i].pic)) slots[nslots++] = cand[i];
+    int mid = 0, small = 0, halved = 0;
+    for (int i = 0; i < ncand && nslots < SLOTS; i++) {
+        Slot c = cand[i];
+        int big = c.pic->w > SMALL_CELL || c.pic->h > SMALL_CELL;
+        if (big && mid < MID_SLOTS) c.at = FIRST_SLOT + mid++;
+        else if (small < SMALL_SLOTS) c.at = FIRST_SLOT + MID_SLOTS + small++;
+        else if (mid < MID_SLOTS) c.at = FIRST_SLOT + mid++;
+        else break;
+        if (!pic_read((Pic *)c.pic)) { if (c.at < FIRST_SLOT + MID_SLOTS) mid--; else small--; continue; }
+        if (big && c.at >= FIRST_SLOT + MID_SLOTS) { /* (halved until it fits a 256 cell: a 2x2 average) */
+            int w = c.pic->w, h = c.pic->h;
+            const uint8_t *src = c.pic->rgba;
+            uint8_t *buf = NULL;
+            while (w > SMALL_CELL || h > SMALL_CELL) {
+                int nw = w > 1 ? w / 2 : 1, nh = h > 1 ? h / 2 : 1;
+                uint8_t *d = malloc((size_t)nw * nh * 4);
+                if (!d) break;
+                for (int y = 0; y < nh; y++)
+                    for (int x = 0; x < nw; x++)
+                        for (int k = 0; k < 4; k++) {
+                            int x1 = x * 2 + (w > 1), y1 = y * 2 + (h > 1);
+                            d[(y * nw + x) * 4 + k] = (uint8_t)((src[(y * 2 * w + x * 2) * 4 + k] + src[(y * 2 * w + x1) * 4 + k] +
+                                                                 src[(y1 * w + x * 2) * 4 + k] + src[(y1 * w + x1) * 4 + k] + 2) / 4);
+                        }
+                free(buf);
+                src = buf = d, w = nw, h = nh;
+            }
+            if (w > SMALL_CELL || h > SMALL_CELL) { free(buf); small--; continue; }
+            c.own = buf, c.ow = w, c.oh = h, halved++;
+        }
+        slots[nslots++] = c;
+    }
     if (nslots && settings_video.textures == 0) show(1);
     if (pics_ai || getenv("TM2PC_HD_DEBUG"))
-        fprintf(stderr, "hd textures: %d of the arena's sharper (%d found, %d slots)\n", nslots, ncand, SLOTS);
+        fprintf(stderr, "hd textures: %d of the arena's sharper (%d found, %d slots, %d halved)\n", nslots, ncand, SLOTS, halved);
 }
 
 static int overlaps(int ax, int ay, int aw, int ah, int bx, int by, int bw, int bh)
@@ -200,7 +236,7 @@ void hdtex_vram_written(int x, int y, int w, int h)
         if (!hit && !hitc) continue;
         if ((hit && vram_crc(s->x, s->y, s->w16, s->h) != s->pix_crc) || (hitc && vram_crc(s->cx, s->cy, s->cw, s->ch) != s->clut_crc)) {
             s->on = 0;
-            if (shown) Psyz_VideoClearTextureHD(FIRST_SLOT + i);
+            if (shown) Psyz_VideoClearTextureHD(s->at);
             if (getenv("TM2PC_HD_DEBUG")) fprintf(stderr, "hd textures: the one at %d,%d written over: the PS1's\n", s->x, s->y);
         }
     }
