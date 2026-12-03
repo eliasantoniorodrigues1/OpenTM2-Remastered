@@ -13,9 +13,17 @@
  * audio sectors are decoded and streamed to the SPU's CD input (cd_audio.c).
  * Emulated time advances as the drive would deliver the sectors (2x speed,
  * 150 sectors a second, 15 frames a second for TM2's movies), so the game's
- * VBlank work (sound, pads for the skip check) runs as on hardware. */
+ * VBlank work (sound, pads for the skip check) runs as on hardware.
+ *
+ * (OpenTM2-Remastered) An HD movie: ui/movies/<NAME>.mpg (the STR's name without its path and ";1", e.g. TM2IN.mpg;
+ * MPEG-1, tools/art/intro_hd.py) is shown in place of the STR's pictures, a frame each VBlank as its time comes. The
+ * STR is still read as before: its XA sound, its timing and the skip check's frame numbers are the disc's, so the
+ * game sees the same movie. TM2PC_HD_MOVIES=0 plays the disc's pictures. */
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include "pl_mpeg.h"
+#include <psyz/video.h>
 #include "runtime.h"
 #include "mdec.h"
 
@@ -72,6 +80,80 @@ static void upload(uint32_t x, uint32_t y, uint32_t w, uint32_t h, const uint16_
         gpu_write_gp0((uint32_t)pix[i] | (i + 1 < w * h ? (uint32_t)pix[i + 1] << 16 : 0));
 }
 
+/* ---- the HD movie (pl_mpeg's implementation is in mods/mod_video.c) ---- */
+
+int movie_hd_active; /* gpu_psyz.c: the display is the HD movie's, not a 24-bit VRAM area's */
+typedef struct { plm_t *plm; unsigned char *rgb; int w, h, shown; uint64_t start; double at; } HdMovie;
+static void hd_on_video(plm_t *plm, plm_frame_t *frame, void *user)
+{
+    (void)plm;
+    HdMovie *m = user;
+    plm_frame_to_rgb(frame, m->rgb, m->w * 3);
+    m->shown = 1;
+}
+static int hd_open(HdMovie *m, const char *name)
+{
+    const char *e = getenv("TM2PC_HD_MOVIES");
+    if (e && !strcmp(e, "0")) return 0;
+    char base[64], path[700];
+    const char *b = name;
+    for (const char *q = name; *q; q++)
+        if (*q == '\\' || *q == '/') b = q + 1;
+    int n = 0;
+    for (; b[n] && b[n] != '.' && b[n] != ';' && n < 63; n++) base[n] = b[n];
+    base[n] = 0;
+    const char *ui_folder(void);
+    snprintf(path, sizeof path, "%sui/movies/%s.mpg", ui_folder(), base);
+    FILE *f = fopen(path, "rb");
+    if (!f) return 0;
+    fclose(f);
+    memset(m, 0, sizeof *m);
+    m->plm = plm_create_with_filename(path);
+    if (!m->plm || !plm_has_headers(m->plm) || !plm_get_num_video_streams(m->plm)) {
+        fprintf(stderr, "movie %s: %s is not an MPEG-1 video: the disc's pictures\n", name, path);
+        if (m->plm) plm_destroy(m->plm);
+        m->plm = NULL;
+        return 0;
+    }
+    m->w = plm_get_width(m->plm);
+    m->h = plm_get_height(m->plm);
+    m->rgb = calloc((size_t)m->w * m->h, 3);
+    if (!m->rgb) { plm_destroy(m->plm); m->plm = NULL; return 0; }
+    plm_set_loop(m->plm, 0);
+    plm_set_audio_enabled(m->plm, 0);
+    plm_set_video_decode_callback(m->plm, hd_on_video, m);
+    fprintf(stderr, "movie %s: HD pictures from %s (%d x %d, %.2f frames a second, %.1f s)\n", name, path, m->w, m->h,
+            plm_get_framerate(m->plm), plm_get_duration(m->plm));
+    movie_hd_active = 1;
+    Psyz_VideoSetDisplayRGB24Fill(0);
+    return 1;
+}
+/* the HD picture due at this VBlank (the time since the STR's start) put on the display */
+static void hd_step(HdMovie *m)
+{
+    double t = (double)(M.vblanks - m->start) / NTSC_VBLANK_HZ;
+    if (t > m->at && !plm_has_ended(m->plm)) {
+        plm_decode(m->plm, t - m->at);
+        m->at = t;
+    }
+    if (m->shown) Psyz_VideoSetDisplayRGB24(m->rgb, m->w, m->h);
+}
+static void hd_restart(HdMovie *m, uint64_t start)
+{
+    plm_rewind(m->plm);
+    m->start = start;
+    m->at = 0;
+}
+static void hd_close(HdMovie *m)
+{
+    if (!m->plm) return;
+    plm_destroy(m->plm);
+    free(m->rgb);
+    m->plm = NULL;
+    movie_hd_active = 0;
+    Psyz_VideoSetDisplayRGB24(NULL, 0, 0);
+}
+
 static void read_name(CPU *c, uint32_t a, char *out, int size)
 {
     int i = 0;
@@ -113,12 +195,15 @@ void hle_moviecdPlayMovie(CPU *c)
     uint8_t raw[2352];
     uint32_t result = 0, buffer = 0;
     int done = 0;
+    HdMovie hd = {0};
+    int hd_on = hd_open(&hd, name);
 
     while (!done) {
         int hist[2][2] = { { 0, 0 }, { 0, 0 } };
         uint32_t cur = (uint32_t)-1, have = 0, need = 0, last_frame = 0;
         uint64_t start = M.vblanks;
         int finished = 0;
+        if (hd_on) hd_restart(&hd, start);
         for (uint32_t s = 0; s < sectors && !finished && !done; s++) {
             if (!cd_read_raw(lba + s, raw))
                 break;
@@ -159,7 +244,10 @@ void hle_moviecdPlayMovie(CPU *c)
             }
             upload(bx[buffer], by[buffer], vw, h, pix);
             uint64_t due = start + (uint64_t)((s + 1) * NTSC_VBLANK_HZ / SECTORS_PER_SECOND);
-            do rt_vblank(); while (M.vblanks < due);
+            do {
+                if (hd_on) hd_step(&hd);
+                rt_vblank();
+            } while (M.vblanks < due);
             mem_w32(c, shown_ptr, buffer);
             uint32_t env = disp + buffer * 0x14;
             if (rgb24)
@@ -180,6 +268,7 @@ void hle_moviecdPlayMovie(CPU *c)
             done = 1;
     }
 
+    if (hd_on) hd_close(&hd);
     free(frame); free(rgb); free(pix); free(pcm);
     guest_call(SS_SET_SERIAL_VOL, 0, 0, 0, 0);
     cd_audio_xa_end();

@@ -508,7 +508,9 @@ static void vblank(void)
         }
     }
     resolution_vblank();
-    if (display.rgb24) {
+    extern int movie_hd_active; /* movie.c: an HD movie is the display (its own picture, set before this) */
+    if (movie_hd_active) {
+    } else if (display.rgb24) {
         show_rgb24();
     } else if (display.shown) {
         Psyz_VideoSetDisplayRGB24(NULL, 0, 0);
