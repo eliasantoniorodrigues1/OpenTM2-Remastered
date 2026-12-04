@@ -47,7 +47,7 @@ São 16.512 quadros no total (os 18 vídeos). O tempo por quadro inclui tudo:
 |---|---|---|---|
 | Lenovo Legion Go (Ryzen Z1 Extreme), SteamOS, jogo pelo Proton | Radeon 780M integrada | 0,108 s/quadro → **29 min 43 s** | 2,36 s/quadro → **~10 h 50 min** |
 | PC sem placa de vídeo: Ryzen 5 5500, Linux, Vulkan por software (llvmpipe) | nenhuma | ~1,16 s/quadro → **~5 h 20 min** | ~31 s/quadro → **~6 dias** |
-| PC com placa dedicada: Ryzen 5 5500 + GeForce RTX 3060 12 GB | RTX 3060 | *a medir* | *a medir* |
+| PC com placa dedicada: Ryzen 5 5500 + GeForce RTX 3060 12 GB, Linux | RTX 3060 | ~0,075 s/quadro → **~21 min** | ~0,47 s/quadro → **~2 h 10 min** |
 
 Como os números foram medidos (dezembro de 2026, com o jogo v1.1.3 do remaster):
 
@@ -55,14 +55,17 @@ Como os números foram medidos (dezembro de 2026, com o jogo v1.1.3 do remaster)
   SteamOS.
 - **Legion Go, BEST:** medido em dois vídeos (269 quadros) e estendido ao total. A velocidade por quadro é a mesma
   em todos os vídeos.
-- **CPU apenas:** a ampliação medida sozinha, com o mesmo programa e quadros do disco, mais 0,03 s por quadro de
-  leitura e codificação (medido no Legion Go).
+- **CPU apenas e RTX 3060:** a ampliação medida sozinha, com o mesmo programa e quadros do disco, mais 0,03 s por
+  quadro de leitura e codificação (medido no Legion Go). Na RTX, a medição usou o arranjo do jogo: blocos de 120
+  quadros, dois ampliadores juntos no FAST e um no BEST.
+- Na RTX 3060 o FAST fica perto do Legion Go porque a placa passa a maior parte do tempo esperando. Ler, codificar e
+  iniciar o ampliador a cada bloco pesam mais que a ampliação. Já o BEST é cerca de 5× mais rápido que no Legion Go.
 
 Em outra máquina, o tempo que falta aparece na própria tela de **HD Movies** depois do primeiro bloco de 8
 segundos de vídeo.
 
 Para estimar outra máquina:
-- uma placa dedicada atual, mesmo de entrada, é bem mais rápida que a integrada do Legion Go;
+- uma placa dedicada atual faz o BEST em poucas horas; no FAST a diferença para uma integrada é pequena;
 - um Steam Deck deve levar por volta do dobro do Legion Go, já que a placa dele é mais fraca;
 - um notebook com Intel UHD comum fica perto do Steam Deck ou abaixo dele.
 
