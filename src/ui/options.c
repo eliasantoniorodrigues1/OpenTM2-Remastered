@@ -395,7 +395,7 @@ typedef enum { PAGE_MAIN, PAGE_GAMEPLAY, PAGE_VIDEO, PAGE_AUDIO, PAGE_CONTROLS, 
                PAGE_BATTLE_MODE, PAGE_BATTLE_DRIVERS, PAGE_BATTLE_TEAMS, PAGE_BATTLE_WEAPONS, PAGE_BATTLE_ENERGY,
                PAGE_BATTLE_PICKUPS, PAGE_BATTLE_HAZARDS, PAGE_NETWORK, PAGE_PASSWORD, PAGE_SURVIVAL, PAGE_HUD, PAGE_LOBBY, PAGE_BATTLE_JUGG, PAGE_BATTLE_GUN, PAGE_BATTLE_HUNTED, PAGE_BATTLE_KOTH, PAGE_MATCH_TEAMS, PAGE_STATS, PAGE_CUSTOM_TOUR, PAGE_TOUR_DRIVERS,
                PAGE_NET_MODE, PAGE_NET_BROWSER, PAGE_NET_FILTERS, PAGE_NET_HOST, PAGE_NET_TOUR, PAGE_NET_VERSUS, PAGE_NET_SERVER,
-               PAGE_NET_PLAYLIST, PAGE_NET_PLAYER, PAGE_LOBBY_CPU, PAGE_NET_VOTE, PAGE_FRIENDS, PAGE_ONLINE, PAGE_MODS, PAGE_NET_MODS, PAGE_DISCS, PAGE_LOBBY_PLAYER, PAGE_MOD_ENDINGS, PAGE_NET_SLOTS, PAGE_MOD_LIST, PAGE_COUNT } PageId;
+               PAGE_NET_PLAYLIST, PAGE_NET_PLAYER, PAGE_LOBBY_CPU, PAGE_NET_VOTE, PAGE_FRIENDS, PAGE_ONLINE, PAGE_MODS, PAGE_NET_MODS, PAGE_DISCS, PAGE_LOBBY_PLAYER, PAGE_MOD_ENDINGS, PAGE_NET_SLOTS, PAGE_MOD_LIST, PAGE_HD_MOVIES, PAGE_COUNT } PageId;
 #define NET_PAGE(p) ((p) == PAGE_NETWORK || ((p) >= PAGE_NET_MODE && (p) <= PAGE_NET_PLAYER))
 #define BATTLE_PAGE(p) ((p) >= PAGE_BATTLE_TYPES && (p) <= PAGE_BATTLE_HAZARDS)
 static const char *const page_titles[PAGE_COUNT] = {"OPTIONS", "GAMEPLAY", "VIDEO", "AUDIO", "CONTROLS", "VANILLA PLUS",
@@ -405,7 +405,7 @@ static const char *const page_titles[PAGE_COUNT] = {"OPTIONS", "GAMEPLAY", "VIDE
                                                     "DRIVERS", "TEAMS", "WEAPONS AND PICKUPS", "ENERGY ATTACKS", "PICKUPS",
                                                     "ARENA HAZARDS", "NETWORK PLAY", "PASSWORD", "SURVIVAL", "CUSTOMIZE HUD", "LOBBY", "JUGGERNAUT", "GUN GAME", "HUNTED", "KING OF THE HILL", "TEAMS", "STATS", "CUSTOM TOURNAMENT", "CPU DRIVERS",
                                                     "ONLINE", "SERVERS", "FILTERS", "HOST SERVER", "CO-OP TOURNAMENT", "VERSUS TOURNAMENT",
-                                                    "LOBBY", "PLAYLIST", "PLAYER", "COMPUTER CAR", "VOTE", "FRIENDS", "ONLINE SETTINGS", "MODS", "SERVER MODS", "GAME DISCS", "PLAYER", "MOD ENDINGS", "SERVER SLOTS", "MODS"};
+                                                    "LOBBY", "PLAYLIST", "PLAYER", "COMPUTER CAR", "VOTE", "FRIENDS", "ONLINE SETTINGS", "MODS", "SERVER MODS", "GAME DISCS", "PLAYER", "MOD ENDINGS", "SERVER SLOTS", "MODS", "HD MOVIES"};
 /* Where O goes back to from each page (the main page closes the pages). */
 static const PageId page_parent[PAGE_COUNT] = {
     PAGE_MAIN, PAGE_MAIN, PAGE_MAIN, PAGE_MAIN, PAGE_MAIN, PAGE_MAIN, PAGE_AUDIO, PAGE_CONTROLS, PAGE_MAIN, PAGE_PROFILES,
@@ -416,7 +416,7 @@ static const PageId page_parent[PAGE_COUNT] = {
     PAGE_BATTLE, PAGE_MAIN, PAGE_TOURNAMENT, PAGE_CUSTOM_TOUR,
     PAGE_NETWORK, PAGE_NET_MODE, PAGE_NET_BROWSER, PAGE_NET_MODE, PAGE_NET_HOST, PAGE_NET_HOST, PAGE_NET_MODE, PAGE_NET_HOST,
     PAGE_NET_SERVER, PAGE_LOBBY, PAGE_NET_SERVER, PAGE_NET_MODE, PAGE_MAIN, PAGE_MAIN, PAGE_NET_SERVER, PAGE_MAIN, PAGE_LOBBY,
-    PAGE_MOVIE_LIST, PAGE_MAIN, PAGE_MODS,
+    PAGE_MOVIE_LIST, PAGE_MAIN, PAGE_MODS, PAGE_MAIN,
 };
 enum { PAGE_NONE = -1, PAGE_MOVIES = -2, PAGE_ACTION = -3 }; /* ROW_PAGE targets that are not pages here (PAGE_ACTION: the row's act) */
 
@@ -468,7 +468,7 @@ enum { ACT_NONE, ACT_NEW, ACT_DONE, ACT_PICTURE, ACT_RENAME, ACT_DELETE,
        ACT_GT_DESC, ACT_SURVIVAL_START, ACT_RECHECK_PADS, ACT_LOBBY_CAR, ACT_LOBBY_EDIT, ACT_LOBBY_QUIT, ACT_TOUR_START,
        ACT_NET_MODE, ACT_NET_REFRESH, ACT_NET_JOIN, ACT_NET_NAME, ACT_NET_GAME, ACT_NET_CREATE, ACT_NET_SAY, ACT_NET_START,
        ACT_NET_LEAVE, ACT_NET_PL_ADD, ACT_NET_PL_REMOVE, ACT_NET_PLAYER, ACT_NET_CAR, ACT_NET_KICK, ACT_NET_VOTEKICK, ACT_NET_MAKE_HOST,
-       ACT_NET_ADDRESS, ACT_NET_SCRAMBLE, ACT_NET_READY, ACT_NET_PL_EDIT, ACT_NET_VOTE, ACT_LOBBY_CPU_REMOVE, ACT_LOBBY_RANDOM, ACT_NET_BACK, ACT_UPDATE, ACT_SETUP, ACT_QUIT_GAME,
+       ACT_NET_ADDRESS, ACT_NET_SCRAMBLE, ACT_NET_READY, ACT_NET_PL_EDIT, ACT_NET_VOTE, ACT_LOBBY_CPU_REMOVE, ACT_LOBBY_RANDOM, ACT_NET_BACK, ACT_UPDATE, ACT_SETUP, ACT_QUIT_GAME, ACT_HD_MOVIES,
        ACT_FRIEND_ADD, ACT_FRIEND_ACCEPT, ACT_FRIEND_DECLINE, ACT_FRIEND_JOIN, ACT_FRIEND_REMOVE, ACT_FRIEND_ASK,
        ACT_ONLINE_COPY_ID, ACT_ONLINE_MASTERS, ACT_ONLINE_MASTERS_DEFAULT, ACT_NET_MODS_GET, ACT_NET_PASSWORD }; /* (the local lobby's Remove: dispatched with Network Play's, its way back) */
 static void lobby_cpu_remove(void);
@@ -1165,6 +1165,7 @@ static void set_level_songs(int a, int v) { (void)a; settings_game.level_songs =
 #include "../net/voice_io.h"
 #include "../runtime/update.h"
 #include "../runtime/setup.h"
+#include "../runtime/hd_movies.h"
 #include "../net/friends.h"
 enum { MIC_TEST_STEPS = 20, MICS_MAX = 15 };
 static const char *const voice_mode_values[2] = {"PUSH TO TALK", "OPEN MIC"};
@@ -1249,6 +1250,26 @@ static Row *add(RowKind kind, const char *label, const char *desc)
 }
 
 static void add_page(const char *label, int page, const char *desc) { add(ROW_PAGE, label, desc)->page = page; }
+
+/* HD Movies (runtime/hd_movies.c): the quality chosen (not saved: asked each time), the main page's value */
+static int hd_quality = HD_QUALITY_FAST;
+static const char *const hd_quality_values[2] = {"FAST", "BEST"};
+static int get_hd_quality(int arg) { (void)arg; return hd_quality; }
+static void set_hd_quality(int arg, int v) { (void)arg; hd_quality = v; }
+static const char *hd_movies_text(void)
+{
+    static char t[24];
+    int done = 0, all = 0, total = 0;
+    if (hd_movies_status(&done, &all, NULL, NULL, NULL) == HD_RUNNING) {
+        snprintf(t, sizeof t, "%d%%", all ? done * 100 / all : 0);
+        return t;
+    }
+    int missing = hd_movies_missing(&total);
+    if (!total) return "";
+    if (!missing) return "MADE";
+    snprintf(t, sizeof t, "%d TO MAKE", missing);
+    return t;
+}
 
 static Row *add_choice(const char *label, const char *desc, int (*get)(int), void (*set)(int, int), int arg,
                        const char *const *values, int count)
@@ -4910,6 +4931,11 @@ static void build(PageId page)
         add_page("Vanilla Plus", PAGE_VPLUS, "Every change this port makes, each one switchable.");
         if (from_title)
             add_page("Movies", PAGE_MOVIE_LIST, "The intro, every ending you have earned, and the credits.");
+        if (from_title) { /* (the remaster: the movies in HD, made here from the disc) */
+            add_page("HD Movies", PAGE_HD_MOVIES, "Every movie on your disc in HD (1280 x 960), made on this computer by an "
+                     "AI upscaler. Once made, they play in place of the disc's.");
+            rows[row_count - 1].text = hd_movies_text();
+        }
         add_page("Stats", PAGE_STATS, "Every profile's counts: kills, deaths, wins and more.");
         add_page("Online Settings", PAGE_ONLINE, "Your player ID (your friend code), and the master servers online play uses.");
         if (*settings_pc_version()) add_page("Game discs", PAGE_DISCS, "The discs the menu pictures are made from: choose them again (the game restarts into its setup).");
@@ -4919,6 +4945,35 @@ static void build(PageId page)
         add_page("Quit Game", PAGE_ACTION, "Close OpenTM2 (it asks first).");
         rows[row_count - 1].act = ACT_QUIT_GAME;
         break;
+    case PAGE_HD_MOVIES: { /* the HD movies made here (runtime/hd_movies.c): the quality, then Make / Stop */
+        static char label[48], desc[420];
+        int done = 0, all = 0, eta = -1, total = 0;
+        const char *movie = "", *error = "";
+        int st = hd_movies_status(&done, &all, &eta, &movie, &error);
+        int missing = st == HD_RUNNING ? 1 : hd_movies_missing(&total);
+        add_choice("Quality", "FAST: about 30 minutes on a handheld PC like the Legion Go. BEST: the sharpest, about 11 "
+                   "hours there, far less on a gaming graphics card.",
+                   get_hd_quality, set_hd_quality, 0, hd_quality_values, 2)->locked = st == HD_RUNNING;
+        if (st == HD_RUNNING) {
+            char left[64] = "";
+            if (eta >= 0) snprintf(left, sizeof left, ", about %d h %02d min left", eta / 3600, eta / 60 % 60);
+            snprintf(label, sizeof label, "Stop");
+            if (all) snprintf(desc, sizeof desc, "Making %s: %d%%%s. Keep this menu open: leaving it stops, and it goes "
+                              "on from there next time.", *movie ? movie : "the movies", done * 100 / all, left);
+            else snprintf(desc, sizeof desc, "Getting ready (the first time: downloading the upscaler, 45 MB)...");
+        } else if (!missing) {
+            snprintf(label, sizeof label, "All movies made");
+            snprintf(desc, sizeof desc, "Every movie on your disc plays in HD. To make them again, delete ui/movies.");
+        } else {
+            snprintf(label, sizeof label, missing < total ? "Make the other %d" : "Make HD movies", missing);
+            if (st == HD_FAILED) snprintf(desc, sizeof desc, "It stopped: %s.", error);
+            else snprintf(desc, sizeof desc, "Makes the %d movies (about 1.4 GB) with the Real-ESRGAN upscaler, downloaded "
+                          "once (45 MB). Keep this menu open while it works.", missing);
+        }
+        add_page(label, missing ? PAGE_ACTION : PAGE_NONE, desc);
+        rows[row_count - 1].act = ACT_HD_MOVIES;
+        break;
+    }
     case PAGE_DISCS: /* the setup closes this game: asked first (the user's, 2026-10-28) */
         add_page("Go back", PAGE_MAIN, "Keep playing: nothing changes.");
         add_page("Restart into setup", PAGE_ACTION, "Closes the game and opens its setup to choose the discs again.");
@@ -9438,6 +9493,16 @@ static int run(PageId start)
             int lv = page == PAGE_AUDIO ? get_mic_level(0) : -1;
             if (lv != last_level) { last_level = lv; if (page == PAGE_AUDIO) dirty = 1; }
         }
+        if (open && (page == PAGE_MAIN || page == PAGE_HD_MOVIES)) { /* the HD movies as they are made */
+            static int last_done = -1, last_st = -1, last_eta = -2;
+            int d = 0, e = -1, st = hd_movies_status(&d, NULL, &e, NULL, NULL);
+            if (st != last_st || (st == HD_RUNNING && (d != last_done || e != last_eta))) {
+                if (last_st >= 0) { int keep = sel; build(page); sel = keep < row_count ? keep : first_selectable(); dirty = 1; }
+                last_st = st;
+                last_done = d;
+                last_eta = e;
+            }
+        }
         if (open && page == PAGE_MAIN) { /* the update's row as it goes (found, downloading, in place) */
             static int last_us = -1, last_pc = -1;
             int us = update_state(), pc = us == UPDATE_DOWNLOADING ? update_progress() : -1;
@@ -9873,6 +9938,11 @@ static int run(PageId start)
                     ui_quit_ask();
                 } else if (r->act == ACT_SETUP) { /* (this game ends: the new one opens the setup window) */
                     setup_restart();
+                } else if (r->act == ACT_HD_MOVIES) { /* the HD movies: start (or go on), or stop */
+                    if (hd_movies_status(NULL, NULL, NULL, NULL, NULL) == HD_RUNNING) hd_movies_stop();
+                    else hd_movies_start(hd_quality);
+                    build(page);
+                    dirty = 1;
                 } else if (r->act == ACT_UPDATE) { /* the update: download it, or (in place) restart */
                     if (update_state() == UPDATE_READY) update_restart();
                     else update_install();
@@ -10310,6 +10380,8 @@ static int run(PageId start)
         video_settings_changed();
     if (changed & SAVE_BATTLE)
         profile_save(); /* the Challenge Match setup is the profile's */
+    if (hd_movies_status(NULL, NULL, NULL, NULL, NULL) == HD_RUNNING)
+        hd_movies_stop(); /* (made only while the menu is open: never beside a battle; the next time goes on) */
     fprintf(stderr, "options: closed\n");
     return result;
 }

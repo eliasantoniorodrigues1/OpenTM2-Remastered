@@ -148,6 +148,17 @@ static int http_get(const char *url, char **mem, size_t *len, size_t max, FILE *
     return ok;
 }
 
+/* GET url into the file at path (hd_movies.c: the upscaler's zip): 1 when it came whole */
+int update_fetch_file(const char *url, const char *path)
+{
+    FILE *f = fopen(path, "wb");
+    if (!f) return 0;
+    int ok = http_get(url, NULL, NULL, 0, f);
+    if (fclose(f)) ok = 0;
+    if (!ok) remove(path);
+    return ok;
+}
+
 static char exe_path[1100]; /* (this executable, as it started) */
 static int SDLCALL check_thread(void *url)
 {
@@ -369,5 +380,17 @@ void update_restart(void)
 void update_start(const char *base) { (void)base; }
 void update_install(void) {}
 void update_restart(void) {}
+/* (not Windows: curl, as these systems have it) */
+int update_fetch_file(const char *url, const char *path)
+{
+    const char *args[] = {"curl", "-fsSL", "-o", path, url, NULL};
+    SDL_Process *p = SDL_CreateProcess(args, false);
+    int code = -1;
+    if (!p) return 0;
+    SDL_WaitProcess(p, true, &code);
+    SDL_DestroyProcess(p);
+    if (code) remove(path);
+    return code == 0;
+}
 
 #endif

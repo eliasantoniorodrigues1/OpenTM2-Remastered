@@ -123,6 +123,8 @@ add_executable(tm2pc
     src/runtime/cd_audio.c
     src/runtime/mdec.c
     src/runtime/movie.c
+    src/runtime/mpeg1_enc.c
+    src/runtime/hd_movies.c
     src/runtime/hle.c
     src/runtime/gte.c
     src/vplus/vplus.c

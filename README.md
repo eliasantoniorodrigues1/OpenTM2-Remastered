@@ -59,6 +59,9 @@ A tela de título (animada no jogo, com fogo e brasas) e a abertura, de perto:
   contínuo. A abertura termina nela.
 - Todos os outros vídeos do disco em 1280×960: os finais de cada personagem, a introdução da história e os logos. Os
   blocos de compressão removidos e a imagem ampliada 4× por IA (RealESRGAN). O som e o tempo continuam os do disco.
+- **O próprio jogo gera os vídeos em HD** a partir do seu disco: Options → HD Movies, sem instalar nada. Leva cerca de
+  30 minutos num Legion Go na qualidade FAST. Os tempos em cada tipo de máquina estão em
+  [docs/HD_MOVIES.md](docs/HD_MOVIES.md).
 
 ### Desempenho
 - Roda travado nos 60 FPS do jogo (59,8) no Legion Go, com tudo isso ligado.
@@ -74,7 +77,8 @@ A tela de título (animada no jogo, com fogo e brasas) e a abertura, de perto:
 2. Na primeira vez, a janela de configuração pede seus discos:
    - **O disco do PlayStation (USA), obrigatório:** uma imagem `.cue` com seus `.bin` (ou `.pbp`).
    - **A versão de PC de 1997, opcional:** deixa os menus mais nítidos.
-3. Gere as texturas e os carros em HD a partir do seu disco com as ferramentas em `tools/art/` (veja a seção abaixo)
+3. Gere os vídeos em HD dentro do jogo: **Options → HD Movies** ([docs/HD_MOVIES.md](docs/HD_MOVIES.md)).
+4. Gere as texturas e os carros em HD a partir do seu disco com as ferramentas em `tools/art/` (veja a seção abaixo)
    e coloque-os na pasta `ui/` do jogo.
 
 Sem os arquivos de HD o jogo roda normalmente, com as texturas do OpenTM2.

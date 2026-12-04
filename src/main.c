@@ -24,6 +24,7 @@
 #include "settings.h"
 #include "runtime/update.h"
 #include "runtime/setup.h"
+#include "runtime/hd_movies.h"
 #include "assets/discfs.h"
 #include "profile/profile.h"
 #include "profile/feats.h"
@@ -653,6 +654,7 @@ static void SDLCALL sdl_log_too(void *data, int category, SDL_LogPriority priori
 int main(int argc, char **argv)
 {
     int prepare = 0; /* --prepare: the first-time setup without a window (RecompLauncher's setup step), then exit */
+    int make_movies = -1; /* --make-hd-movies [fast|best]: the HD movies made from the disc (hd_movies.c), then exit */
     for (int i = 1; i < argc; i++) if (!strcmp(argv[i], "--prepare")) prepare = 1;
     setup_output(prepare);
     SDL_GetLogOutputFunction(&sdl_log_was, &sdl_log_was_data);
@@ -665,6 +667,11 @@ int main(int argc, char **argv)
     int setup_forced = 0;
     for (int i = 1; i < argc; i++) {
         if (!strcmp(argv[i], "--prepare")) continue;
+        else if (!strcmp(argv[i], "--make-hd-movies")) {
+            make_movies = HD_QUALITY_BEST;
+            if (i + 1 < argc && !strcmp(argv[i + 1], "fast")) make_movies = HD_QUALITY_FAST, i++;
+            else if (i + 1 < argc && !strcmp(argv[i + 1], "best")) i++;
+        }
         else if (!strcmp(argv[i], "--game") && i + 1 < argc) disc = argv[++i]; /* (the disc, as the first argument) */
         else if (!strncmp(argv[i], "--game=", 7)) disc = argv[i] + 7;
         else if (!strcmp(argv[i], "--pc") && i + 1 < argc) pc_arg = argv[++i]; /* (with --prepare: the PC version) */
@@ -790,6 +797,10 @@ int main(int argc, char **argv)
         else settings_remember_disc(ini);
         if (prepare) /* (RecompLauncher's setup step: the menu pictures from the discs, no window; exit 0 when made) */
             return setup_prepare(base, disc, pc_arg) ? 0 : 1;
+        if (make_movies >= 0) { /* (the HD movies, without a window: docs/HD_MOVIES.md) */
+            if (!disc || !cd_open(disc)) { fprintf(stderr, "hd movies: no disc (--game <disc>.cue)\n"); return 1; }
+            return hd_movies_cli(make_movies);
+        }
         if (!settings_path || getenv("TM2PC_UPDATE_URL")) update_pregame(base); /* (play: a newer version, before the game? tests: theirs only) */
         static char chosen[1024];
         snprintf(chosen, sizeof chosen, "%s", disc ? disc : "");
