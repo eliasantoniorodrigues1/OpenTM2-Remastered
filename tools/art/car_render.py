@@ -79,6 +79,7 @@ sun.rotation_euler = (math.radians(40), math.radians(15), math.radians(35))
 sc.collection.objects.link(sun)
 cam = bpy.data.objects.new("cam", bpy.data.cameras.new("cam"))
 cam.data.lens = 70
+cam.data.clip_end = radius * 10  # (Dark Tooth: hundreds of units)
 sc.collection.objects.link(cam)
 sc.camera = cam
 
