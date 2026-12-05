@@ -6,7 +6,10 @@
  *   groups (the body, each wheel with its centre), its texture, and the signatures of the PS1 meshes it stands for
  *   (FNV-1a of the first 4 vertices and the primitive count: vertices are never rewritten at load). Signatures: 3 intact
  *   bodies (its LODs), 3 damaged ones, then the tires and other parts it covers (left out: the HD body has them); HDM3
- *   adds each one's place in its look (a body under an offset node is drawn back in the look's frame).
+ *   adds each one's place in its look (a body under an offset node is drawn back in the look's frame). HDM4
+ *   (tools/art/car_faithful.py) adds after the signature count how many lead the list as bodies (the HD body drawn
+ *   in their place): the 6 above, then car select's own models of the car (SHELLDB1/CARSEL.DMD, the same body moved
+ *   in its frame: its place says by how much); the rest are only taken out. A body's sprites stay (sprites_only).
  * - The model emitter (800CDC54, vplus/precise.c's vp_ModelEmit) gets each view's draw entries: {mesh, translation,
  *   shift, light record, rotation slot}. A matching entry of a world view is taken out and recorded with the camera
  *   transform it would have used (the slot's rotation R, R * translation), the projection (OFX, OFY, H) and the PS1
@@ -38,7 +41,7 @@ int port_ot_is_world(uint32_t madr); /* vplus/port_config.c */
 enum { CARS = 16, SIGS = 48, GROUPS = 8, QUEUE = 64, INSTANCES = 32, BODIES = 3 }; /* (CARS: the renderer's mesh slots) */
 static const char *const CODES[] = {"RK", "HH", "OT", "WH", "MG", "PV", "TH", "SP", "IR", "AX", "FL", "HS", "ST", "MN", "BB"};
 static struct {
-    int slot, nsig, ngroup;
+    int slot, nsig, ndraw, ngroup; /* (ndraw: the leading signatures the HD body is drawn for, the rest only taken out) */
     uint32_t sig[SIGS];
     float off[SIGS][3]; /* each mesh's place in its look (HDM3): the HD body is drawn in the look's frame */
     struct { int first, count, kind; float pivot[3]; } group[GROUPS];
@@ -102,11 +105,14 @@ static void load(void)
         if (!m) continue;
         snprintf(path, sizeof path, "%sui/cars/%s.jpg", ui_folder(), CODES[k]);
         uint8_t *t = read_file(path, &tn);
-        uint32_t nv = 0, ni = 0, ns = 0, ng = 0;
-        int v3 = n >= 4 && !memcmp(m, "HDM3", 4), ok = t && n >= 20 && (v3 || !memcmp(m, "HDM2", 4));
+        uint32_t nv = 0, ni = 0, ns = 0, ng = 0, nd = 2 * BODIES;
+        int v4 = n >= 4 && !memcmp(m, "HDM4", 4), v3 = v4 || (n >= 4 && !memcmp(m, "HDM3", 4));
+        int ok = t && n >= 24 && (v3 || !memcmp(m, "HDM2", 4));
         if (ok) memcpy(&nv, m + 4, 4), memcpy(&ni, m + 8, 4), memcpy(&ns, m + 12, 4);
-        long gs = 16 + 4L * ns + (v3 ? 12L * ns : 0); /* (the group count) */
-        ok = ok && ns >= BODIES * 2 && ns <= SIGS && gs + 4 <= n;
+        if (ok && v4) memcpy(&nd, m + 16, 4);
+        long sb = v4 ? 20 : 16; /* (the signatures) */
+        long gs = sb + 4L * ns + (v3 ? 12L * ns : 0); /* (the group count) */
+        ok = ok && ns >= BODIES * 2 && ns <= SIGS && nd >= 2 * BODIES && nd <= ns && gs + 4 <= n;
         if (ok) memcpy(&ng, m + gs, 4);
         long at = gs + 4 + 24L * ng;
         ok = ok && ng >= 1 && ng <= GROUPS && at + 32L * nv + 4L * ni <= n;
@@ -116,10 +122,11 @@ static void load(void)
                                            rgba, tw, th)) {
             cars[ncars].slot = ncars;
             cars[ncars].nsig = (int)ns;
+            cars[ncars].ndraw = (int)nd;
             cars[ncars].ngroup = (int)ng;
-            memcpy(cars[ncars].sig, m + 16, 4 * ns);
+            memcpy(cars[ncars].sig, m + sb, 4 * ns);
             memset(cars[ncars].off, 0, sizeof cars[ncars].off);
-            if (v3) memcpy(cars[ncars].off, m + 16 + 4 * ns, 12 * ns);
+            if (v3) memcpy(cars[ncars].off, m + sb + 4 * ns, 12 * ns);
             float yf = 0, yr = 0, zc = 0, zmin = 1e9f;
             for (uint32_t gi = 0; gi < ng; gi++) {
                 const uint8_t *g = m + gs + 4 + 24 * gi;
@@ -208,11 +215,67 @@ static int follow(int car, const float *t, const float *o, int gen)
     return best;
 }
 
+/* A body's sprites and beams (primitive kinds other than 3 and 4: Sweet Tooth's flaming head and the speaker under it,
+ * Mr. Grimm's, Mr. Slam's and Dark Tooth's beams) face the camera: the HD mesh cannot hold them, so they stay the PS1's.
+ * Its draw entry is kept, pointed at a copy of the mesh holding only those primitives (the header and the records,
+ * in the port's spare RAM below DM_TEXT, one place per mesh: the walker rebuilds the entries for every draw, so
+ * nothing is put back). 0: none, or no room (the entry taken out as before). */
+enum { CLONE_BASE = 0x80DFC000u, CLONE_SIZE = 0x180u, CLONES = 32 }; /* (0x80DFC000-0x80DFEFFF: no other user) */
+static uint32_t clone_of[CLONES]; /* the mesh each place copies (0: free) */
+static uint32_t sprites_only(CPU *c, uint32_t mesh)
+{
+    if (mesh >= CLONE_BASE && mesh < CLONE_BASE + CLONES * CLONE_SIZE) return mesh; /* (an entry seen again) */
+    uint32_t prims = mem_r32(c, mesh + 0x0C), n = mem_r32(c, mesh + 0x10), hdr = prims - mesh;
+    if ((hdr != 0x2C && hdr != 0x58) || n > 1024) return 0;
+    uint32_t at = prims, out = 0, nout = 0, place = 0, k;
+    for (k = 0; k < CLONES && clone_of[k] && clone_of[k] != mesh; k++) {}
+    for (uint32_t i = 0; i < n; i++) {
+        const uint8_t *r = mem_direct(c, at, 16);
+        if (!r || !r[2]) return 0;
+        uint32_t len = 4u * r[2], kind = (r[14] & 7u);
+        if (kind != 3 && kind != 4) {
+            if (k == CLONES) return 0;
+            if (!out) place = CLONE_BASE + k * CLONE_SIZE, out = place + hdr;
+            if (out + len > place + CLONE_SIZE) return 0;
+            const uint8_t *src = mem_direct(c, at, (int)len);
+            uint8_t *dst = mem_direct(c, out, (int)len);
+            if (!src || !dst) return 0;
+            memcpy(dst, src, len);
+            out += len, nout++;
+        }
+        at += len;
+    }
+    if (!nout) return 0;
+    uint8_t *dst = mem_direct(c, place, (int)hdr);
+    const uint8_t *src = mem_direct(c, mesh, (int)hdr);
+    if (!dst || !src) return 0;
+    memcpy(dst, src, hdr);
+    mem_w32(c, place + 0x0C, place + hdr);
+    mem_w32(c, place + 0x10, nout);
+    clone_of[k] = mesh;
+    return place;
+}
+
 /* the emitter's draw entries (r5, r6 entries of 32 bytes), its context (r4: the order table at +0), the rotation slots
  * (r7) and the light slots (the 5th argument): matching entries recorded and taken out of the list */
 void vp_hd_cars_emit(CPU *c)
 {
     if (state < 0) load();
+    {   /* tests: TM2PC_HD_CARS_ENTRIES=1, each view's draw entries once a second (the mesh, its signature, its slot) */
+        static int dbg = -1;
+        if (dbg < 0) dbg = getenv("TM2PC_HD_CARS_ENTRIES") != NULL;
+        if (dbg && M.vblanks % 60 == 0) {
+            uint32_t ot0 = mem_r32(c, c->r[4]);
+            for (int i = 0; i < (int)c->r[6] && i < 400; i++) {
+                uint32_t e = c->r[5] + 32u * (uint32_t)i, mesh = mem_r32(c, e);
+                const uint8_t *vp = mem_direct(c, mem_direct(c, mesh, 0x14) ? mem_r32(c, mesh + 4) : 0, 32);
+                uint32_t prims = mem_direct(c, mesh, 0x14) ? mem_r32(c, mesh + 0x10) : 0;
+                fprintf(stderr, "hd entries: vb %llu ot %08X world %d depth %d entry %d/%d mesh %08X sig %08X slot %u\n",
+                        (unsigned long long)M.vblanks, ot0, port_ot_is_world(ot0), depth_on(), i, (int)c->r[6], mesh,
+                        vp ? fnv((const uint8_t *)&prims, 4, fnv(vp, 32, 0x811C9DC5u)) : 0, mem_r32(c, e + 0x18));
+            }
+        }
+    }
     if (!state || !depth_on()) return;
     uint32_t ctx = c->r[4], entries = c->r[5], rot = c->r[7];
     int count = (int)c->r[6];
@@ -263,7 +326,8 @@ void vp_hd_cars_emit(CPU *c)
             for (int s = 0; s < cars[k].nsig; s++)
                 if (sig == cars[k].sig[s]) { car = k, sigi = s; break; }
         if (car < 0) continue;
-        if (sigi < 2 * BODIES && nqueue < QUEUE) {
+        int body = sigi < cars[car].ndraw; /* (the intact and damaged LODs, then car select's models: HDM4) */
+        if (body && nqueue < QUEUE) {
             int slot = (int)mem_r32(c, e + 0x18);
             const uint8_t *r = mem_direct(c, rot + 32u * (uint32_t)slot, 20);
             const uint8_t *l = mem_direct(c, light + 32u * (uint32_t)slot, 20);
@@ -292,7 +356,7 @@ void vp_hd_cars_emit(CPU *c)
                 for (int k = 0; k < 3; k++) /* the eye in the model frame: -R^T T */
                     p[56 + k] = -(p[0 * 4 + k] * p[3] + p[1 * 4 + k] * p[7] + p[2 * 4 + k] * p[11]);
                 p[59] = 0.55f;                        /* gloss */
-                p[60] = sigi >= BODIES ? 1.0f : 0.0f; /* damaged */
+                p[60] = sigi >= BODIES && sigi < 2 * BODIES ? 1.0f : 0.0f; /* damaged */
                 float o[9]; /* O = C^T R (rows) */
                 for (int a = 0; a < 3; a++)
                     for (int b = 0; b < 3; b++)
@@ -301,6 +365,11 @@ void vp_hd_cars_emit(CPU *c)
                 d->ot = ot, d->car = car, d->inst = follow(car, rel, o, anchor[an].gen);
                 nqueue++;
             }
+        }
+        uint32_t keep = body ? sprites_only(c, mesh) : 0;
+        if (keep) { /* (its sprites still drawn by the emitter: the entry now holds them alone) */
+            mem_w32(c, e, keep);
+            continue;
         }
         for (int j = i; j + 1 < count; j++) /* (taken out: the rest moved down one) */
             for (uint32_t w = 0; w < 32; w += 4) mem_w32(c, entries + 32u * (uint32_t)j + w, mem_r32(c, entries + 32u * (uint32_t)(j + 1) + w));

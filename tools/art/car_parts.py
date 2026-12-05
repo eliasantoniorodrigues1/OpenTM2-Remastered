@@ -32,7 +32,9 @@ def offset_of(m, o):
 
 def find(m):
     """per look (intact, damaged): the body (its LOD meshes, far to near: the HD body is drawn in its place, in its
-    frame), the tires and the other parts it covers (hidden), and every mesh's translation in the look's frame"""
+    frame), the tires and the other parts it covers (hidden), and every mesh's translation in the look's frame; "inst":
+    each tire mesh's every place (a wheel group shared by its transforms: Hammerhead's four from one; of a rolling
+    tire's frames, the first)"""
     root = m.off(m.roots[0])
     rid = m.u16(root + 2)
     sel = [c for c in m.children(root) if m.d[c] == 9 and m.u16(c + 2) == rid + 1]
@@ -40,7 +42,7 @@ def find(m):
         return None
     out = []
     for look in m.children(sel[0])[:2]:
-        sets, tires, at, ids, band = [], [], {}, {}, {}
+        sets, tires, at, ids, band, inst = [], [], {}, {}, {}, {}
 
         def count(o):  # transforms sharing an id: the wheels (Hammerhead's four, Axel's two, Minion's six)
             if m.d[o] in (4, 5) and m.u16(o + 2):
@@ -58,13 +60,19 @@ def find(m):
                 special = True
             if k == 0:
                 at.setdefault(o, t)
+                if wheel:
+                    inst.setdefault(o, []).append(t)
                 if wheel and o not in tires:
                     tires.append(o)
             if k == 9 and m.u16(o + 2) == rid + 2:
+                first = True
                 for c in m.children(o):
                     if m.d[c] == 0:
                         at.setdefault(c, t)
                         tires.append(c) if c not in tires else None
+                        if first:  # (the others: its rolling frames)
+                            inst.setdefault(c, []).append(t)
+                        first = False
                 return
             kids = m.children(o)
             lods = [x for c in kids if m.d[c] == 2 for x in lod_meshes(m, c)]
@@ -86,7 +94,7 @@ def find(m):
                 bands[b] = x
         body = [bands[b] for b in sorted(bands, reverse=True)]
         parts = [x for sp, ls in sets if not sp for _, x in ls if x not in body]  # (the body's other pieces: covered)
-        out.append({"body": body, "tires": tires, "parts": parts, "at": at, "band": band})
+        out.append({"body": body, "tires": tires, "parts": parts, "at": at, "band": band, "inst": inst})
     return rid, out
 
 

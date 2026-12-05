@@ -40,8 +40,10 @@ A tela de título (animada no jogo, com fogo e brasas) e a abertura, de perto:
 - A sombra dos carros é reconstruída suave a partir da original.
 
 ### Carros com modelos 3D novos
-- O corpo de cada carro é desenhado como uma malha moderna com textura (gerada com TRELLIS e ajustada ao tamanho e à
-  posição do carro original), no lugar dos polígonos do PS1.
+- O corpo de cada carro é o modelo original do PS1 refeito: as mesmas formas e proporções, com as quinas
+  arredondadas, normais suaves, pneus redondos de verdade e a textura original ampliada e retocada em HD. Aparece
+  nas batalhas e na seleção de carros. O que o PS1 desenha como sprite (a cabeça em chamas do Sweet Tooth, os feixes)
+  continua igual.
 - As rodas giram conforme a distância percorrida e as da frente viram nas curvas. Funciona também nos carros
   especiais (o eixo único do Axel, as oito rodas do Minion, carros sem rodas).
 - O carro danificado mostra fuligem. A física e as colisões continuam as do jogo original: a mudança é só visual.
@@ -107,8 +109,16 @@ python -I tools/art/hd_upscale.py reimagine --work WORK --comfy http://127.0.0.1
 python -I tools/art/hd_upscale.py pack --work WORK --out "<jogo>/ui/hd_upscaled.bin"
 ```
 
-Os carros: `tools/art/dmd_dump.py` lê o modelo original de um carro e `tools/art/car_hd_mesh.py` transforma um `.glb`
-texturizado em `ui/cars/<CARRO>.hdm` + `.jpg`. Os detalhes de cada ferramenta estão no começo do seu arquivo.
+Os carros: `tools/art/dmd_dump.py` lê o modelo original de um carro. Para cada carro (`XX` é o código, por exemplo `ST`):
+```bash
+python -I tools/art/car_original.py work/cars/XX WORK/XX
+python -I tools/art/car_faithful_tex.py --car work/cars/XX --dir WORK/XX --comfy-dir COMFY_DATA
+blender -b -P tools/art/car_faithful_build.py -- WORK/XX/XX_orig.obj WORK/XX/XX_hd_atlas.png WORK/XX/XX_hd.glb
+python -I tools/art/car_faithful.py --car work/cars/XX --glb WORK/XX/XX_hd.glb --out "<jogo>/ui/cars" --menus MENUS
+```
+`MENUS` vem de `car_faithful.py --extract-menus DISCO MENUS`. `tools/art/car_render.py` mostra o resultado no
+Blender. `car_hd_mesh.py` faz o mesmo a partir de um `.glb` gerado por outro meio. Os detalhes de cada ferramenta
+estão no começo do seu arquivo.
 
 A abertura: `tools/art/intro_hd.py` (`raw`, `upscale`, `interp`, `encode`) gera `ui/movies/TM2IN.mpg`. A tela de título:
 `tools/art/title_anim.py` cria o loop e `intro_hd.py title` gera `ui/movies/TITLE.mpg`. Os outros vídeos:
